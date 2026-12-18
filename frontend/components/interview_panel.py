@@ -454,9 +454,9 @@ def _render_history_and_comparison(base: str, candidate_session_id: str) -> None
 
 
 def render_interview_panel(backend_url: str) -> None:
-    """Render Phase 9–11 Text, Voice & Video Interview Mode, Report, and History."""
+    """Render Phase 9–12 Text, Voice & Video Interview Mode with AI Avatar & Visualizer."""
     st.divider()
-    st.subheader("AI Interview Mode — Text, Voice & Video (Phases 9–11)")
+    st.subheader("AI Interview Mode — Text, Voice & Video (Phases 9–12)")
     base = f"{backend_url.rstrip('/')}/api/v1/interviews"
     voice_base = f"{backend_url.rstrip('/')}/api/v1/voice"
     video_base = f"{backend_url.rstrip('/')}/api/v1/video"
@@ -609,7 +609,14 @@ def render_interview_panel(backend_url: str) -> None:
                             st.write(f"**Constraints:** {', '.join(coding_spec.get('constraints', []))}")
 
                     if sess.get("communication_mode") == "video":
-                        st.markdown("#### Video Interview Call (WebRTC)")
+                        st.markdown("#### Video Interview Call (WebRTC + AI Avatar/Visualizer)")
+                        visual_mode = st.radio(
+                            "AI Display Mode",
+                            options=["avatar", "visualizer"],
+                            format_func=lambda x: "AI Avatar" if x == "avatar" else "Voice Visualizer",
+                            horizontal=True,
+                            key="p12_visual_mode",
+                        )
                         vc1, vc2, vc3 = st.columns(3)
                         with vc1:
                             v_lang = st.selectbox(
@@ -644,11 +651,19 @@ def render_interview_panel(backend_url: str) -> None:
                             language=v_lang,
                             consent_retain_audio=v_consent,
                             initial_tts_base64=st.session_state.get("p10_latest_tts_b64", ""),
+                            visual_mode=visual_mode,
                         )
                         if st.button("Sync Video Session", key="p11_sync_ws"):
                             st.rerun()
                     elif sess.get("communication_mode") == "voice":
-                        st.markdown("#### Voice Interview Controls")
+                        st.markdown("#### Voice Interview Controls (AI Avatar / Visualizer)")
+                        visual_mode = st.radio(
+                            "AI Display Mode",
+                            options=["avatar", "visualizer"],
+                            format_func=lambda x: "AI Avatar" if x == "avatar" else "Voice Visualizer",
+                            horizontal=True,
+                            key="p12_visual_mode_voice",
+                        )
                         vcol1, vcol2, vcol3 = st.columns(3)
                         with vcol1:
                             lang_pref = st.selectbox(
@@ -689,6 +704,7 @@ def render_interview_panel(backend_url: str) -> None:
                             language=lang_pref,
                             consent_retain_audio=consent_audio,
                             initial_tts_base64=st.session_state.get("p10_latest_tts_b64", ""),
+                            visual_mode=visual_mode,
                         )
 
                         if st.button("Sync Voice Session", key="p10_sync_ws"):

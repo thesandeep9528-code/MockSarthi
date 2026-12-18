@@ -1,7 +1,12 @@
-"""Two-Panel Browser WebRTC Video Interview Component (Phase 11)."""
+"""Two-Panel Browser WebRTC Video Interview Component (Phases 11 & 12)."""
 
 import json
 import streamlit.components.v1 as components
+
+from frontend.components.ai_visual_engine import (
+    get_ai_visual_engine_js,
+    get_ai_visual_panel_html,
+)
 
 
 def render_video_interview_console(
@@ -13,9 +18,16 @@ def render_video_interview_console(
     language: str = "",
     consent_retain_audio: bool = False,
     initial_tts_base64: str = "",
+    visual_mode: str = "avatar",
 ) -> None:
-    """Render two-panel WebRTC video call UI (Candidate Webcam + AI Interviewer Panel + 2-way audio)."""
+    """Render two-panel WebRTC video call UI (AI Avatar/Visualizer + Candidate Webcam + 2-way audio)."""
     ws_base = backend_url.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
+    visual_panel_html = get_ai_visual_panel_html(initial_mode=visual_mode, panel_height=240)
+    visual_engine_js = get_ai_visual_engine_js(
+        audio_element_id="v-audio-player",
+        session_id=session_id,
+        default_mode=visual_mode,
+    )
     cfg = {
         "httpBase": backend_url.rstrip("/"),
         "videoWsUrl": f"{ws_base}/api/v1/video/ws/{session_id}",
@@ -45,14 +57,10 @@ def render_video_interview_console(
         Camera &amp; microphone are requested only when you click <strong>Join Video Call</strong>. Video frames stay local and are never sent to AI models or stored.
       </div>
 
-      <!-- Two-Panel Video Call Layout (Phase 12 Avatar-Ready AI Panel + Candidate Webcam) -->
+      <!-- Two-Panel Video Call Layout (Phase 12 AI Avatar / Visualizer + Candidate Webcam) -->
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
-        <!-- AI Interviewer Panel (Phase 12 Avatar Slot) -->
-        <div id="v-ai-panel" style="height:240px; border-radius:10px; background:linear-gradient(135deg, #0f172a, #1e293b); color:white; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; border:1px solid #334155;">
-          <div style="width:76px; height:76px; border-radius:50%; background:#2563eb; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:700; margin-bottom:10px; border:3px solid #93c5fd;">MS</div>
-          <div style="font-weight:600; font-size:15px;">MockSarthi AI Interviewer</div>
-          <div id="v-ai-substatus" style="font-size:12px; color:#94a3b8; margin-top:4px;">Static Interviewer Panel (Phase 12 Avatar Slot)</div>
-        </div>
+        <!-- AI Interviewer Panel (AI Avatar / Voice Visualizer) -->
+        {visual_panel_html}
 
         <!-- Candidate Webcam Panel -->
         <div style="height:240px; border-radius:10px; background:#0f172a; position:relative; overflow:hidden; border:1px solid #334155; display:flex; align-items:center; justify-content:center;">
@@ -101,7 +109,6 @@ def render_video_interview_console(
         const camBadge = document.getElementById("v-cam-badge");
         const micBadge = document.getElementById("v-mic-badge");
         const aiBadge = document.getElementById("v-ai-badge");
-        const aiSub = document.getElementById("v-ai-substatus");
         const privacyNote = document.getElementById("v-privacy-note");
         const localVideo = document.getElementById("v-local-video");
         const camPlaceholder = document.getElementById("v-cam-placeholder");
@@ -141,7 +148,7 @@ def render_video_interview_console(
 
         function setAiState(st) {{
           aiBadge.textContent = "AI: " + st;
-          aiSub.textContent = st === "SPEAKING" ? "AI Interviewer is speaking..." : "Listening / Ready (Phase 12 Avatar Slot)";
+          if (window.MockSarthiVisuals) window.MockSarthiVisuals.setVisualState(st);
         }}
 
         function playB64(b64) {{
@@ -366,6 +373,7 @@ def render_video_interview_console(
           }}
           if (aTracks.length > 0) {{
             micBadge.textContent = "Mic: Active";
+            if (window.MockSarthiVisuals) window.MockSarthiVisuals.attachMicStream(localStream);
             aTracks[0].onended = () => {{ micBadge.textContent = "Mic: Disconnected"; sendVideoState({{ mic_available: false, mic_muted: true }}); }};
           }}
 
@@ -389,6 +397,10 @@ def render_video_interview_console(
             pc = null;
           }}
           sendVideoState({{ webrtc_state: "closed", camera_enabled: false, mic_muted: true }});
+          if (window.MockSarthiVisuals) {{
+            window.MockSarthiVisuals.setVisualState("DISCONNECTED");
+            window.MockSarthiVisuals.cleanup();
+          }}
           if (videoWs && videoWs.readyState === WebSocket.OPEN) videoWs.close();
           if (voiceWs && voiceWs.readyState === WebSocket.OPEN) voiceWs.close();
           localVideo.srcObject = null;
@@ -499,5 +511,6 @@ def render_video_interview_console(
         window.addEventListener("pagehide", cleanupMedia);
       }})();
     </script>
+    <script>{visual_engine_js}</script>
     """
-    components.html(html, height=580)
+    components.html(html, height=600)

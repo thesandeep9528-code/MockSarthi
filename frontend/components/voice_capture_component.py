@@ -1,7 +1,12 @@
-"""Browser-side WebSocket + Web Audio API + MediaRecorder Voice Console (Phase 10)."""
+"""Browser-side WebSocket + Web Audio API + MediaRecorder Voice Console (Phases 10 & 12)."""
 
 import json
 import streamlit.components.v1 as components
+
+from frontend.components.ai_visual_engine import (
+    get_ai_visual_engine_js,
+    get_ai_visual_panel_html,
+)
 
 
 def render_voice_console(
@@ -13,10 +18,17 @@ def render_voice_console(
     language: str = "",
     consent_retain_audio: bool = False,
     initial_tts_base64: str = "",
+    visual_mode: str = "avatar",
 ) -> None:
-    """Render real-time browser microphone capture, visualizer, WebSocket transport, and TTS playback."""
+    """Render AI Avatar / Voice Visualizer + real-time microphone capture & TTS playback."""
     ws_url = backend_url.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
     ws_endpoint = f"{ws_url}/api/v1/voice/ws/{session_id}"
+    visual_panel_html = get_ai_visual_panel_html(initial_mode=visual_mode, panel_height=220)
+    visual_engine_js = get_ai_visual_engine_js(
+        audio_element_id="ms-audio-player",
+        session_id=session_id,
+        default_mode=visual_mode,
+    )
 
     cfg = {
         "wsUrl": ws_endpoint,
@@ -41,6 +53,10 @@ def render_voice_console(
 
       <div id="ms-mic-status" style="font-size:12px; color:#475569; margin-bottom:8px;">
         Microphone permission is requested only when you click <strong>Start Recording</strong>. Audio is not recorded in the background.
+      </div>
+
+      <div style="margin-bottom:10px;">
+        {visual_panel_html}
       </div>
 
       <canvas id="ms-viz" width="540" height="36" style="width:100%; height:36px; background:#0f172a; border-radius:6px; margin-bottom:10px;"></canvas>
@@ -95,6 +111,7 @@ def render_voice_console(
 
         function setState(st) {{
           stateEl.textContent = st;
+          if (window.MockSarthiVisuals) window.MockSarthiVisuals.setVisualState(st);
         }}
 
         function drawIdle() {{
@@ -210,6 +227,7 @@ def render_voice_console(
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 64;
           src.connect(analyser);
+          if (window.MockSarthiVisuals) window.MockSarthiVisuals.attachMicStream(mediaStream);
           drawViz();
 
           recordedChunks = [];
@@ -289,5 +307,9 @@ def render_voice_console(
         }};
       }})();
     </script>
+    <script>{visual_engine_js}</script>
+    <script>
+      window.addEventListener("beforeunload", () => {{ if (window.MockSarthiVisuals) window.MockSarthiVisuals.cleanup(); }});
+    </script>
     """
-    components.html(html, height=340)
+    components.html(html, height=580)
