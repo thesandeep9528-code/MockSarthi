@@ -1,14 +1,28 @@
-"""Minimal Streamlit component for Shared AI Interview Sessions (Phase 5)."""
+"""Streamlit Text & Voice Interview Mode, Final Report, and History (Phases 9–10)."""
 
+import base64
 from typing import Any, Optional
 
 import httpx
 import streamlit as st
+import streamlit.components.v1 as components
 
-from frontend.components.question_panel import fetch_question_sets
+from frontend.components.jd_panel import fetch_jd_list
+from frontend.components.question_panel import (
+    DIFFICULTY_LEVELS,
+    INTERVIEW_CATEGORIES,
+    fetch_question_sets,
+    generate_questions_from_backend,
+)
+from frontend.components.resume_panel import fetch_resume_list
+from frontend.components.voice_capture_component import render_voice_console
 
 
-def _api_post(url: str, payload: Optional[dict[str, Any]] = None, timeout: float = 60.0) -> tuple[bool, Any]:
+def _api_post(
+    url: str,
+    payload: Optional[dict[str, Any]] = None,
+    timeout: float = 90.0,
+) -> tuple[bool, Any]:
     try:
         resp = httpx.post(url, json=payload, timeout=timeout)
         if resp.status_code >= 400:
@@ -22,9 +36,13 @@ def _api_post(url: str, payload: Optional[dict[str, Any]] = None, timeout: float
         return False, str(exc)
 
 
-def _api_get(url: str, timeout: float = 10.0) -> tuple[bool, Any]:
+def _api_get(
+    url: str,
+    params: Optional[dict[str, Any]] = None,
+    timeout: float = 15.0,
+) -> tuple[bool, Any]:
     try:
-        resp = httpx.get(url, timeout=timeout)
+        resp = httpx.get(url, params=params, timeout=timeout)
         if resp.status_code >= 400:
             try:
                 detail = resp.json().get("detail", resp.text)
@@ -34,6 +52,11 @@ def _api_get(url: str, timeout: float = 10.0) -> tuple[bool, Any]:
         return True, resp.json()
     except Exception as exc:
         return False, str(exc)
+
+
+def _fmt_mmss(seconds: int) -> str:
+    mins, secs = divmod(max(0, int(seconds)), 60)
+    return f"{mins:02d}:{secs:02d}"
 
 
 def _render_evaluation_card(eval_data: dict[str, Any], eval_base: str, session_id: str) -> None:
@@ -116,172 +139,612 @@ def _render_evaluation_card(eval_data: dict[str, Any], eval_base: str, session_i
             st.write(fb["ideal_answer"])
 
 
+def _render_final_report(base: str, session_id: str, candidate_session_id: str) -> None:
+    """Fetch and display the Phase 9 Final Interview Report."""
+    ok_rep, rep = _api_get(
+        f"{base}/sessions/{session_id}/report",
+        params={"candidate_session_id": candidate_session_id},
+    )
+    if not ok_rep or not isinstance(rep, dict):
+        st.warning(f"Report unavailable: {rep}")
+        return
+
+    st.markdown("### Final Interview Performance Report")
+    overall = rep.get("overall_score")
+    score_label = f"{overall:.1f} / 100" if overall is not None else "Insufficient evaluation data"
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Overall Score", score_label)
+    c2.metric("Original Questions", f"{rep.get('answered_original_questions', 0)}/{rep.get('total_original_questions', 0)}")
+    c3.metric("Follow-Ups Asked", str(rep.get("total_followup_questions", 0)))
+    c4.metric("Evaluated Answers", str(rep.get("evaluated_answers_count", 0)))
+
+    if not rep.get("has_sufficient_evaluations"):
+        st.info("Not enough completed evaluations were recorded to compute a reliable overall score.")
+
+    dims = rep.get("dimension_averages") or {}
+    if dims:
+        st.markdown("**Dimension Averages (0–100):**")
+        st.write(
+            f"Technical Accuracy: **{dims.get('technical_accuracy', 'N/A')}** | "
+            f"Conceptual Understanding: **{dims.get('conceptual_understanding', 'N/A')}** | "
+            f"Problem-Solving: **{dims.get('problem_solving_and_reasoning', 'N/A')}** | "
+            f"Completeness: **{dims.get('completeness', 'N/A')}** | "
+            f"Communication Clarity: **{dims.get('communication_clarity', 'N/A')}**"
+        )
+
+    cat_perf = rep.get("category_performance") or []
+    if cat_perf:
+        st.markdown("**Category-Wise Performance:**")
+        for cp in cat_perf:
+            avg_txt = f"{cp['average_score']:.1f}/100" if cp.get("average_score") is not None else "N/A"
+            st.write(
+                f"- **{cp['category']}**: {avg_txt} "
+                f"({cp.get('evaluated_count', 0)}/{cp.get('question_count', 0)} evaluated)"
+            )
+
+    for label, key in [
+        ("Strongest Areas", "strongest_areas"),
+        ("Weakest Areas", "weakest_areas"),
+        ("Common Mistakes", "common_mistakes"),
+        ("Missing Concepts", "missing_concepts"),
+        ("Improvement Recommendations", "improvement_recommendations"),
+        ("Suggested Next Preparation Steps", "next_preparation_steps"),
+    ]:
+        items = rep.get(key) or []
+        if items:
+            st.markdown(f"**{label}:**")
+            for item in items:
+                st.write(f"- {item}")
+
+    q_items = rep.get("question_reviews") or []
+    if q_items:
+        st.markdown("**Question-by-Question Review:**")
+        for qi in q_items:
+            q_score = f"{qi['overall_score']:.1f}/100" if qi.get("overall_score") is not None else "Not evaluated"
+            with st.expander(f"Q{qi['order_index']} [{qi['category']} | {qi['difficulty']}] — {q_score}"):
+                st.write(f"**Question:** {qi['question_text']}")
+                st.write(f"**Your Answer:** {qi.get('answer_text') or '(Not answered)'}")
+                if qi.get("summary"):
+                    st.write(f"**Summary:** {qi['summary']}")
+                if qi.get("strengths"):
+                    st.write("**Strengths:** " + "; ".join(qi["strengths"]))
+                if qi.get("incorrect_statements"):
+                    st.write("**Mistakes:** " + "; ".join(qi["incorrect_statements"]))
+                if qi.get("missing_concepts"):
+                    st.write("**Missing Concepts:** " + "; ".join(qi["missing_concepts"]))
+                if qi.get("improvement_suggestions"):
+                    st.write("**Improvements:** " + "; ".join(qi["improvement_suggestions"]))
+                if qi.get("ideal_answer"):
+                    st.write(f"**Ideal Answer:** {qi['ideal_answer']}")
+
+    st.caption(
+        "Note: MockSarthi scores reflect rubric-based practice evaluations and do not guarantee real interview outcomes."
+    )
+
+
+def _render_setup_section(backend_url: str, base: str, candidate_session_id: str) -> None:
+    """Render Text Interview Setup (new configuration or existing question set)."""
+    tab_new, tab_existing = st.tabs(["Configure New Text Interview", "Use Existing Question Set"])
+
+    with tab_new:
+        ok_res, resumes = fetch_resume_list(backend_url)
+        ready_resumes = [
+            r for r in (resumes if ok_res and isinstance(resumes, list) else [])
+            if r.get("processing_status") == "completed"
+        ]
+        if not ready_resumes:
+            st.info("Upload and analyze a PDF resume above before starting a personalized interview.")
+        else:
+            res_map = {
+                f"{r.get('original_filename', 'Resume')} [{r['id'][:8]}]": r["id"]
+                for r in ready_resumes
+            }
+            sel_res_label = st.selectbox("Saved Resume", list(res_map.keys()), key="p9_res_select")
+
+            ok_jds, jds = fetch_jd_list(backend_url)
+            ready_jds = [
+                j for j in (jds if ok_jds and isinstance(jds, list) else [])
+                if j.get("analysis_status") == "completed"
+            ]
+            jd_map: dict[str, Optional[str]] = {"None (Resume-Only Interview)": None}
+            for j in ready_jds:
+                jd_map[f"{j.get('company_name', '')} — {j.get('job_title', '')} [{j['id'][:8]}]"] = j["id"]
+            sel_jd_label = st.selectbox("Saved Job Description (Optional)", list(jd_map.keys()), key="p9_jd_select")
+
+            col_a, col_b = st.columns(2)
+            with col_a:
+                target_role = st.text_input("Target Role", value="GenAI / Python Intern", key="p9_role")
+                category = st.selectbox("Interview Category", INTERVIEW_CATEGORIES, key="p9_cat")
+                difficulty = st.selectbox("Difficulty", DIFFICULTY_LEVELS, index=3, key="p9_diff")
+            with col_b:
+                num_questions = st.number_input("Number of Questions", min_value=1, max_value=10, value=4, key="p9_numq")
+                duration_minutes = st.number_input("Duration (minutes)", min_value=5, max_value=90, value=20, key="p9_dur")
+                feedback_mode = st.radio(
+                    "Feedback Visibility",
+                    options=["simulation", "practice"],
+                    format_func=lambda x: (
+                        "Interview Simulation (Report at End)"
+                        if x == "simulation"
+                        else "Practice Mode (Feedback After Each Answer)"
+                    ),
+                    key="p9_fb_mode",
+                )
+            enable_followups = st.checkbox("Enable Contextual Follow-Up Questions", value=True, key="p9_followups")
+            comm_mode_new = st.radio(
+                "Interview Mode",
+                options=["text", "voice"],
+                format_func=lambda x: "Text Interview" if x == "text" else "Voice Interview (Microphone + AI Speech)",
+                horizontal=True,
+                key="p10_comm_mode_new",
+            )
+
+            if st.button("Generate & Start Interview", key="p9_start_new"):
+                if not target_role.strip():
+                    st.error("Please enter a target role.")
+                else:
+                    with st.spinner("Generating personalized questions..."):
+                        ok_q, q_res = generate_questions_from_backend(
+                            backend_url,
+                            payload={
+                                "resume_id": res_map[sel_res_label],
+                                "jd_analysis_id": jd_map[sel_jd_label],
+                                "target_role": target_role.strip(),
+                                "category": category,
+                                "difficulty": difficulty,
+                                "question_count": int(num_questions),
+                                "duration_minutes": int(duration_minutes),
+                                "session_id": candidate_session_id,
+                            },
+                        )
+                    if not ok_q or not isinstance(q_res, dict):
+                        st.error(str(q_res))
+                    else:
+                        ok_c, created = _api_post(
+                            f"{base}/sessions",
+                            payload={
+                                "question_set_id": q_res["id"],
+                                "communication_mode": comm_mode_new,
+                                "feedback_mode": feedback_mode,
+                                "enable_followups": enable_followups,
+                                "candidate_session_id": candidate_session_id,
+                            },
+                        )
+                        if not ok_c:
+                            st.error(str(created))
+                        else:
+                            with st.spinner("Starting AI Interviewer..."):
+                                ok_s, turn = _api_post(f"{base}/sessions/{created['id']}/start")
+                            if ok_s:
+                                st.session_state["active_interview_id"] = created["id"]
+                                st.session_state["active_interview_turn"] = turn
+                                if comm_mode_new == "voice":
+                                    ok_tts, tts_res = _api_post(
+                                        f"{backend_url.rstrip('/')}/api/v1/voice/sessions/{created['id']}/tts",
+                                        payload={"candidate_session_id": candidate_session_id},
+                                    )
+                                    if ok_tts and isinstance(tts_res, dict) and tts_res.get("tts_audio_base64"):
+                                        st.session_state["p10_latest_tts_b64"] = tts_res["tts_audio_base64"]
+                                st.rerun()
+                            else:
+                                st.error(str(turn))
+
+    with tab_existing:
+        ok_sets, sets_or_err = fetch_question_sets(backend_url)
+        completed_sets = [
+            s for s in (sets_or_err if ok_sets and isinstance(sets_or_err, list) else [])
+            if s.get("generation_status") == "completed" and s.get("generated_question_count", 0) > 0
+        ]
+        if not completed_sets:
+            st.info("No saved question sets available yet.")
+        else:
+            set_options = {
+                f"{s['target_role']} | {s['category']} ({s['difficulty']}, {s['generated_question_count']}q) [{s['id'][:8]}]": s["id"]
+                for s in completed_sets
+            }
+            selected_set_label = st.selectbox("Select Saved Question Set", list(set_options.keys()), key="iv_qset_select")
+            fb_existing = st.radio(
+                "Feedback Visibility",
+                options=["simulation", "practice"],
+                format_func=lambda x: "Simulation (Final Report Only)" if x == "simulation" else "Practice (After Each Answer)",
+                key="iv_fb_existing",
+            )
+            fu_existing = st.checkbox("Enable Contextual Follow-Ups", value=True, key="iv_fu_existing")
+            comm_existing = st.radio(
+                "Interview Mode",
+                options=["text", "voice"],
+                format_func=lambda x: "Text Interview" if x == "text" else "Voice Interview (Microphone + AI Speech)",
+                horizontal=True,
+                key="p10_comm_existing",
+            )
+
+            if st.button("Start Interview from Question Set", key="iv_start_existing"):
+                ok_create, created = _api_post(
+                    f"{base}/sessions",
+                    payload={
+                        "question_set_id": set_options[selected_set_label],
+                        "communication_mode": comm_existing,
+                        "feedback_mode": fb_existing,
+                        "enable_followups": fu_existing,
+                        "candidate_session_id": candidate_session_id,
+                    },
+                )
+                if not ok_create:
+                    st.error(str(created))
+                else:
+                    with st.spinner("Starting AI Interviewer..."):
+                        ok_start, turn = _api_post(f"{base}/sessions/{created['id']}/start")
+                    if ok_start:
+                        st.session_state["active_interview_id"] = created["id"]
+                        st.session_state["active_interview_turn"] = turn
+                        if comm_existing == "voice":
+                            ok_tts, tts_res = _api_post(
+                                f"{backend_url.rstrip('/')}/api/v1/voice/sessions/{created['id']}/tts",
+                                payload={"candidate_session_id": candidate_session_id},
+                            )
+                            if ok_tts and isinstance(tts_res, dict) and tts_res.get("tts_audio_base64"):
+                                st.session_state["p10_latest_tts_b64"] = tts_res["tts_audio_base64"]
+                        st.rerun()
+                    else:
+                        st.error(str(turn))
+
+
+def _render_history_and_comparison(base: str, candidate_session_id: str) -> None:
+    """Render Interview History and multi-session Comparison."""
+    st.markdown("### Interview History & Comparison")
+    ok_list, sessions = _api_get(
+        f"{base}/sessions",
+        params={"candidate_session_id": candidate_session_id, "limit": 25},
+    )
+    if not ok_list or not isinstance(sessions, list) or not sessions:
+        st.caption("No previous interview sessions recorded yet.")
+        return
+
+    for s in sessions:
+        score_txt = f"{s['overall_score']:.1f}/100" if s.get("overall_score") is not None else "N/A"
+        created_str = str(s.get("created_at", ""))[:19].replace("T", " ")
+        label = (
+            f"{created_str} | {s['target_role']} ({s['category']} / {s['difficulty']}) | "
+            f"{s['duration_minutes']}m | Status: `{s['status']}` | Score: **{score_txt}**"
+        )
+        col_l, col_r = st.columns([4, 1])
+        col_l.write(label)
+        if col_r.button("Open", key=f"open_hist_{s['id']}"):
+            st.session_state["active_interview_id"] = s["id"]
+            st.session_state.pop("active_interview_turn", None)
+            st.rerun()
+
+    completed_sessions = [s for s in sessions if s.get("status") == "COMPLETED"]
+    if len(completed_sessions) >= 2:
+        st.markdown("#### Compare Completed Interviews")
+        comp_map = {
+            f"{s['target_role']} | {s['category']} ({s['difficulty']}) [{s['id'][:8]}]": s["id"]
+            for s in completed_sessions
+        }
+        chosen = st.multiselect(
+            "Select 2 or more completed sessions to compare",
+            options=list(comp_map.keys()),
+            key="p9_compare_select",
+        )
+        if len(chosen) >= 2 and st.button("Compare Selected Interviews", key="p9_compare_btn"):
+            ids = [comp_map[c] for c in chosen]
+            ok_cmp, cmp_data = _api_get(
+                f"{base}/sessions/compare",
+                params={"session_ids": ids, "candidate_session_id": candidate_session_id},
+            )
+            if ok_cmp and isinstance(cmp_data, dict):
+                for item in cmp_data.get("sessions", []):
+                    sc = f"{item['overall_score']:.1f}/100" if item.get("overall_score") is not None else "N/A"
+                    st.write(
+                        f"- **{item['target_role']}** (`{item['category']}` / `{item['difficulty']}`): "
+                        f"Score **{sc}** | Answered {item['answered_questions']}/{item['total_questions']} | "
+                        f"Time {_fmt_mmss(item['elapsed_seconds'])}"
+                    )
+            else:
+                st.error(str(cmp_data))
+
+
 def render_interview_panel(backend_url: str) -> None:
-    """Render the Shared AI Interview Session interface."""
+    """Render Phase 9–10 Text & Voice Interview Mode, Report, and History."""
     st.divider()
-    st.subheader("AI Interview Session & Evaluation (Phase 5–6)")
+    st.subheader("AI Interview Mode — Text & Voice (Phases 9–10)")
     base = f"{backend_url.rstrip('/')}/api/v1/interviews"
+    voice_base = f"{backend_url.rstrip('/')}/api/v1/voice"
     eval_base = f"{backend_url.rstrip('/')}/api/v1/evaluations"
     adaptive_base = f"{backend_url.rstrip('/')}/api/v1/adaptive"
 
     if "mocksarthi_session_id" not in st.session_state:
         st.session_state["mocksarthi_session_id"] = "streamlit-local-session"
+    candidate_session_id: str = st.session_state["mocksarthi_session_id"]
 
-    ok_sets, sets_or_err = fetch_question_sets(backend_url)
-    completed_sets = [
-        s for s in (sets_or_err if ok_sets and isinstance(sets_or_err, list) else [])
-        if s.get("generation_status") == "completed" and s.get("generated_question_count", 0) > 0
-    ]
-
-    if not completed_sets:
-        st.info("Generate a question set in Phase 4 above to start an AI Interview Session.")
-        return
-
-    set_options = {
-        f"{s['target_role']} | {s['category']} ({s['difficulty']}, {s['generated_question_count']}q) [{s['id'][:8]}]": s["id"]
-        for s in completed_sets
-    }
-    selected_set_label = st.selectbox(
-        "Select Generated Question Set",
-        list(set_options.keys()),
-        key="iv_qset_select",
-    )
-    comm_mode = st.selectbox(
-        "Communication Mode",
-        ["text", "voice", "video"],
-        index=0,
-        help="Text mode is active now; voice and video modes share this same engine in later phases.",
-        key="iv_comm_mode",
-    )
-
-    if st.button("Create & Start Interview Session"):
-        ok_create, created = _api_post(
-            f"{base}/sessions",
-            payload={
-                "question_set_id": set_options[selected_set_label],
-                "communication_mode": comm_mode,
-                "candidate_session_id": st.session_state["mocksarthi_session_id"],
-            },
-        )
-        if not ok_create:
-            st.error(str(created))
-        else:
-            with st.spinner("Starting AI Interviewer..."):
-                ok_start, turn = _api_post(f"{base}/sessions/{created['id']}/start")
-            if ok_start:
-                st.session_state["active_interview_id"] = created["id"]
-                st.session_state["active_interview_turn"] = turn
-                st.rerun()
-            else:
-                st.error(str(turn))
+    _render_setup_section(backend_url, base, candidate_session_id)
 
     active_id: Optional[str] = st.session_state.get("active_interview_id")
     if active_id:
-        ok_sess, sess = _api_get(f"{base}/sessions/{active_id}")
-        ok_prog, prog = _api_get(f"{base}/sessions/{active_id}/progress")
+        ok_sess, sess = _api_get(
+            f"{base}/sessions/{active_id}",
+            params={"candidate_session_id": candidate_session_id},
+        )
+        ok_prog, prog = _api_get(
+            f"{base}/sessions/{active_id}/progress",
+            params={"candidate_session_id": candidate_session_id},
+        )
         if ok_sess and ok_prog:
+            st.divider()
+            fb_mode = sess.get("feedback_mode", "simulation")
             st.markdown(
-                f"#### Session `{sess['id'][:8]}` — **{sess['target_role']}** "
-                f"(`{sess['status']}` | Mode: `{sess['communication_mode']}`)"
+                f"### Interview Session `{sess['id'][:8]}` — **{sess['target_role']}** "
+                f"(`{sess['status']}` | `{sess['category']}` | `{sess['difficulty']}` | "
+                f"Feedback: `{fb_mode}`)"
             )
-            st.write(
-                f"Progress: **{prog['answered_questions']} / {prog['total_questions']}** "
-                f"answered ({prog['completion_percentage']}%) | Duration: {prog['duration_minutes']} min"
-            )
+
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Questions", f"{prog['answered_questions']} / {prog['total_questions']}")
+            m2.metric("Follow-Ups", str(prog.get("total_followups_asked", 0)))
+            m3.metric("Elapsed", _fmt_mmss(prog.get("elapsed_seconds", 0)))
+            m4.metric("Remaining", _fmt_mmss(prog.get("remaining_seconds", 0)))
+
+            if sess["status"] == "IN_PROGRESS":
+                rem_init = int(prog.get("remaining_seconds", 0))
+                el_init = int(prog.get("elapsed_seconds", 0))
+                components.html(
+                    f"""
+                    <div style="font-family:monospace;font-size:13px;color:#334155;padding:2px 0;">
+                      Live Clock — Elapsed: <span id="ms-el"></span> | Remaining: <span id="ms-rem"></span>
+                    </div>
+                    <script>
+                      let el = {el_init};
+                      let rem = {rem_init};
+                      function fmt(s) {{
+                        const m = String(Math.floor(Math.max(0, s) / 60)).padStart(2, '0');
+                        const sec = String(Math.max(0, s) % 60).padStart(2, '0');
+                        return m + ':' + sec;
+                      }}
+                      function tick() {{
+                        document.getElementById('ms-el').textContent = fmt(el);
+                        document.getElementById('ms-rem').textContent = fmt(rem);
+                        el += 1;
+                        if (rem > 0) rem -= 1;
+                      }}
+                      tick();
+                      setInterval(tick, 1000);
+                    </script>
+                    """,
+                    height=28,
+                )
+
+            st.progress(min(1.0, float(prog.get("completion_percentage", 0.0)) / 100.0))
+
+            if prog.get("is_time_expired") and sess["status"] in {"IN_PROGRESS", "PAUSED"}:
+                st.warning("Configured interview duration has expired. Please end the interview to view your report.")
 
             if sess.get("difficulty") == "Adaptive":
                 ok_ad, ad_status = _api_get(f"{adaptive_base}/sessions/{active_id}")
                 if ok_ad and isinstance(ad_status, dict) and ad_status.get("adaptive_enabled"):
-                    st.info(f"Adaptive Difficulty Mode — Current Level: **{ad_status.get('current_difficulty')}**")
-                    cat_states = ad_status.get("category_states") or []
-                    if cat_states:
-                        summary_parts = [
-                            f"{cs['category']}: **{cs['current_difficulty']}** "
-                            f"(avg {cs['last_average_score']:.1f})"
-                            if cs.get("last_average_score") is not None
-                            else f"{cs['category']}: **{cs['current_difficulty']}**"
-                            for cs in cat_states
-                        ]
-                        st.caption("Category Levels: " + " | ".join(summary_parts))
-                ok_dh, ad_hist = _api_get(f"{adaptive_base}/sessions/{active_id}/history")
-                if ok_dh and isinstance(ad_hist, list) and ad_hist:
-                    latest_dec = ad_hist[-1]
-                    if latest_dec.get("difficulty_changed"):
-                        st.caption(f"Update: {latest_dec['decision_reason']}")
+                    st.info(f"Adaptive Difficulty — Current Level: **{ad_status.get('current_difficulty')}**")
 
-            col1, col2, col3 = st.columns(3)
-            with col1:
-                if sess["status"] == "IN_PROGRESS" and st.button("Pause Interview"):
+            b1, b2, b3 = st.columns(3)
+            with b1:
+                if sess["status"] == "IN_PROGRESS" and st.button("Pause Interview", key="p9_pause"):
                     ok_p, res_p = _api_post(f"{base}/sessions/{active_id}/pause")
                     if ok_p:
                         st.rerun()
                     else:
                         st.error(str(res_p))
-                elif sess["status"] == "PAUSED" and st.button("Resume Interview"):
+                elif sess["status"] == "PAUSED" and st.button("Resume Interview", key="p9_resume"):
                     ok_r, res_r = _api_post(f"{base}/sessions/{active_id}/resume")
                     if ok_r:
                         st.rerun()
                     else:
                         st.error(str(res_r))
-            with col2:
-                if sess["status"] in {"CREATED", "IN_PROGRESS", "PAUSED"} and st.button("End Interview"):
+            with b2:
+                if sess["status"] in {"CREATED", "IN_PROGRESS", "PAUSED"} and st.button("End Interview", key="p9_end"):
                     ok_e, res_e = _api_post(f"{base}/sessions/{active_id}/end", payload={"cancel": False})
                     if ok_e:
                         st.rerun()
                     else:
                         st.error(str(res_e))
+            with b3:
+                if sess["status"] in {"CREATED", "IN_PROGRESS", "PAUSED"}:
+                    cur_mode = sess.get("communication_mode", "text")
+                    next_mode = "text" if cur_mode == "voice" else "voice"
+                    switch_label = "Switch to Text Mode" if cur_mode == "voice" else "Switch to Voice Mode"
+                    if st.button(switch_label, key="p10_switch_mode"):
+                        ok_sw, res_sw = _api_post(
+                            f"{voice_base}/sessions/{active_id}/mode",
+                            payload={"target_mode": next_mode, "candidate_session_id": candidate_session_id},
+                        )
+                        if ok_sw:
+                            st.rerun()
+                        else:
+                            st.error(str(res_sw))
+
+            ok_hist, history = _api_get(
+                f"{base}/sessions/{active_id}/history",
+                params={"candidate_session_id": candidate_session_id},
+            )
+            if ok_hist and isinstance(history, list) and history:
+                st.markdown("#### Interview Conversation")
+                for msg in history:
+                    role = "assistant" if msg["role"] == "interviewer" else "user"
+                    with st.chat_message(role):
+                        st.caption(f"Turn {msg['turn_number']} — {'AI Interviewer' if role == 'assistant' else 'You'}")
+                        st.write(msg["content"])
 
             if sess["status"] == "IN_PROGRESS":
                 ok_q, active_q = _api_get(f"{base}/sessions/{active_id}/current-question")
                 if ok_q and isinstance(active_q, dict):
                     q_type = active_q.get("question_type", "")
                     if q_type.startswith("Follow-Up"):
-                        st.markdown(
-                            f"**Follow-Up Question (on Q{active_q['order_index']} — "
-                            f"{active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']}):**"
+                        st.info(
+                            f"**Follow-Up Question** (on Q{active_q['order_index']} — "
+                            f"{active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']})"
                         )
                     else:
-                        st.markdown(
-                            f"**Active Question {active_q['order_index']} "
-                            f"({active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']}):**"
+                        st.info(
+                            f"**Original Question {active_q['order_index']}** "
+                            f"({active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']})"
                         )
                     st.write(active_q["question_text"])
 
-                    answer_text = st.text_area(
-                        "Your Answer",
-                        height=140,
-                        key=f"iv_answer_{active_q['id']}",
-                    )
-                    if st.button("Submit Answer"):
-                        with st.spinner("Sending answer to AI Interviewer..."):
-                            ok_ans, turn_res = _api_post(
-                                f"{base}/sessions/{active_id}/answer",
-                                payload={
-                                    "question_id": active_q["id"],
-                                    "answer_text": answer_text,
-                                    "input_source": sess["communication_mode"],
-                                },
+                    coding_spec = active_q.get("coding_spec")
+                    if isinstance(coding_spec, dict):
+                        with st.expander("Coding Problem Specification", expanded=True):
+                            st.write(f"**Problem:** {coding_spec.get('problem_statement', '')}")
+                            st.write(f"**Input:** {coding_spec.get('input_format', '')}")
+                            st.write(f"**Output:** {coding_spec.get('output_format', '')}")
+                            st.write(f"**Constraints:** {', '.join(coding_spec.get('constraints', []))}")
+
+                    if sess.get("communication_mode") == "voice":
+                        st.markdown("#### Voice Interview Controls")
+                        vcol1, vcol2, vcol3 = st.columns(3)
+                        with vcol1:
+                            lang_pref = st.selectbox(
+                                "Speech Language",
+                                options=["", "en", "hi"],
+                                format_func=lambda x: "Auto (English / Hinglish)" if x == "" else ("English (en)" if x == "en" else "Hindi / Hinglish (hi)"),
+                                key="p10_lang_pref",
                             )
-                        if ok_ans:
-                            st.session_state["active_interview_turn"] = turn_res
+                        with vcol2:
+                            consent_audio = st.checkbox(
+                                "Consent to store raw audio",
+                                value=False,
+                                help="Off by default. Transcripts are saved; raw audio is discarded unless you opt in.",
+                                key="p10_consent_audio",
+                            )
+                        with vcol3:
+                            if st.button("Speak / Replay Question", key="p10_replay_tts"):
+                                ok_tts, tts_res = _api_post(
+                                    f"{voice_base}/sessions/{active_id}/tts",
+                                    payload={"candidate_session_id": candidate_session_id},
+                                )
+                                if ok_tts and isinstance(tts_res, dict) and tts_res.get("tts_audio_base64"):
+                                    st.session_state["p10_latest_tts_b64"] = tts_res["tts_audio_base64"]
+                                else:
+                                    st.warning(f"TTS unavailable (text shown above): {tts_res}")
+
+                        if st.session_state.get("p10_latest_tts_b64"):
+                            st.audio(
+                                base64.b64decode(st.session_state["p10_latest_tts_b64"]),
+                                format="audio/mp3",
+                            )
+
+                        render_voice_console(
+                            backend_url=backend_url,
+                            session_id=active_id,
+                            question_id=active_q["id"],
+                            candidate_session_id=candidate_session_id,
+                            language=lang_pref,
+                            consent_retain_audio=consent_audio,
+                            initial_tts_base64=st.session_state.get("p10_latest_tts_b64", ""),
+                        )
+
+                        if st.button("Sync Voice Session", key="p10_sync_ws"):
                             st.rerun()
-                        else:
-                            st.error(str(turn_res))
 
-            ok_hist, history = _api_get(f"{base}/sessions/{active_id}/history")
-            if ok_hist and isinstance(history, list) and history:
-                st.markdown("#### Conversation History")
-                for msg in history:
-                    speaker = "Interviewer" if msg["role"] == "interviewer" else "Candidate"
-                    st.write(f"**Turn {msg['turn_number']} ({speaker}):** {msg['content']}")
+                        with st.expander("Fallback: Streamlit Microphone Recorder", expanded=False):
+                            audio_val = st.audio_input("Record your answer", key=f"p10_st_mic_{active_q['id']}")
+                            if audio_val is not None and st.button("Transcribe Recorded Audio", key=f"p10_st_trans_{active_q['id']}"):
+                                files = {"audio": (audio_val.name or "answer.wav", audio_val.getvalue(), audio_val.type or "audio/wav")}
+                                data = {
+                                    "language": lang_pref,
+                                    "consent_retain_audio": str(consent_audio).lower(),
+                                    "idempotency_key": f"st-{active_q['id']}-{len(audio_val.getvalue())}",
+                                    "candidate_session_id": candidate_session_id,
+                                }
+                                with st.spinner("Transcribing speech..."):
+                                    try:
+                                        r = httpx.post(f"{voice_base}/sessions/{active_id}/transcribe", files=files, data=data, timeout=60.0)
+                                        if r.status_code < 400:
+                                            t_json = r.json()
+                                            st.session_state[f"p10_vt_id_{active_q['id']}"] = t_json["voice_turn_id"]
+                                            st.session_state[f"p10_vt_txt_{active_q['id']}"] = t_json["transcription"]["transcript"]
+                                        else:
+                                            st.error(r.text)
+                                    except Exception as exc:
+                                        st.error(str(exc))
 
-            ok_evals, evals = _api_get(f"{eval_base}/sessions/{active_id}")
-            if ok_evals and isinstance(evals, list) and evals:
-                st.markdown("#### Answer Evaluations")
-                for idx, ev in enumerate(evals, start=1):
-                    with st.expander(
-                        f"Evaluation #{idx} — Status: {ev.get('evaluation_status')} "
-                        f"| Score: {ev.get('overall_score') if ev.get('overall_score') is not None else 'N/A'}",
-                        expanded=(idx == 1),
-                    ):
-                        _render_evaluation_card(ev, eval_base, active_id)
+                            draft_txt = st.session_state.get(f"p10_vt_txt_{active_q['id']}", "")
+                            if draft_txt:
+                                edited_txt = st.text_area(
+                                    "Review & Edit Transcript",
+                                    value=draft_txt,
+                                    key=f"p10_edit_txt_{active_q['id']}",
+                                )
+                                if st.button("Submit Voice Answer", key=f"p10_st_submit_{active_q['id']}"):
+                                    with st.spinner("Submitting to AI Interviewer & generating speech..."):
+                                        ok_vs, vs_res = _api_post(
+                                            f"{voice_base}/sessions/{active_id}/submit",
+                                            payload={
+                                                "voice_turn_id": st.session_state.get(f"p10_vt_id_{active_q['id']}"),
+                                                "question_id": active_q["id"],
+                                                "transcript_text": edited_txt,
+                                                "candidate_session_id": candidate_session_id,
+                                                "generate_tts": True,
+                                            },
+                                        )
+                                    if ok_vs and isinstance(vs_res, dict):
+                                        if vs_res.get("tts_audio_base64"):
+                                            st.session_state["p10_latest_tts_b64"] = vs_res["tts_audio_base64"]
+                                        elif vs_res.get("tts_error"):
+                                            st.warning(f"Answer saved, but TTS failed: {vs_res['tts_error']}")
+                                        st.rerun()
+                                    else:
+                                        st.error(str(vs_res))
+
+                        ok_vt, vt_list = _api_get(
+                            f"{voice_base}/sessions/{active_id}/turns",
+                            params={"candidate_session_id": candidate_session_id},
+                        )
+                        if ok_vt and isinstance(vt_list, list) and vt_list:
+                            latest_vt = vt_list[-1]
+                            dm = latest_vt.get("delivery_metrics")
+                            if isinstance(dm, dict):
+                                st.caption(
+                                    f"Voice Delivery (separate from technical score): "
+                                    f"Words: {dm.get('word_count', 0)} | "
+                                    f"Pace: {dm.get('speaking_pace_wpm') or 'N/A'} WPM | "
+                                    f"Filler words: {dm.get('filler_word_count') if dm.get('filler_word_count') is not None else 'N/A'}"
+                                )
+                    else:
+                        answer_text = st.chat_input(
+                            "Type your answer and press Enter to submit...",
+                            key=f"p9_chat_input_{active_q['id']}",
+                        )
+                        if answer_text:
+                            with st.spinner("AI Interviewer is evaluating and preparing the next turn..."):
+                                ok_ans, turn_res = _api_post(
+                                    f"{base}/sessions/{active_id}/answer",
+                                    payload={
+                                        "question_id": active_q["id"],
+                                        "answer_text": answer_text,
+                                        "input_source": "text",
+                                    },
+                                )
+                            if ok_ans:
+                                st.session_state["active_interview_turn"] = turn_res
+                                st.rerun()
+                            else:
+                                st.error(str(turn_res))
+
+            if sess["status"] in {"IN_PROGRESS", "PAUSED"}:
+                if fb_mode == "simulation":
+                    st.caption(
+                        "Simulation Mode active: detailed answer scores and ideal answers are hidden until the interview completes."
+                    )
+                else:
+                    ok_evals, evals = _api_get(f"{eval_base}/sessions/{active_id}")
+                    if ok_evals and isinstance(evals, list) and evals:
+                        st.markdown("#### Practice Mode — Answer Feedback")
+                        for idx, ev in enumerate(evals, start=1):
+                            with st.expander(
+                                f"Answer #{idx} — Score: {ev.get('overall_score') if ev.get('overall_score') is not None else 'N/A'}",
+                                expanded=(idx == 1),
+                            ):
+                                _render_evaluation_card(ev, eval_base, active_id)
+
+            if sess["status"] == "COMPLETED":
+                _render_final_report(base, active_id, candidate_session_id)
+
+    st.divider()
+    _render_history_and_comparison(base, candidate_session_id)

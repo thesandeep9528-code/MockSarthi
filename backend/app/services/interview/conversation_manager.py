@@ -81,3 +81,34 @@ def build_bounded_llm_context(
     recent_desc = list(db.execute(stmt).scalars().all())
     recent_ordered = list(reversed(recent_desc))
     return [{"role": m.role, "content": m.content} for m in recent_ordered]
+
+
+def update_rolling_context_summary(
+    db: Session,
+    session_id: str,
+    window_turns: int = 8,
+    max_summary_chars: int = 1200,
+) -> Optional[str]:
+    """Summarize older messages beyond `window_turns` deterministically without extra LLM calls."""
+    stmt = (
+        select(InterviewMessageRecord)
+        .where(InterviewMessageRecord.session_id == session_id)
+        .order_by(InterviewMessageRecord.turn_number.asc())
+    )
+    all_msgs = list(db.execute(stmt).scalars().all())
+    if len(all_msgs) <= window_turns:
+        return None
+
+    older = all_msgs[:-window_turns]
+    snippets: list[str] = []
+    for msg in older:
+        speaker = "Q" if msg.role == "interviewer" else "A"
+        clean = " ".join(msg.content.split())
+        if len(clean) > 140:
+            clean = clean[:137] + "..."
+        snippets.append(f"[{speaker}#{msg.turn_number}] {clean}")
+
+    summary = " | ".join(snippets)
+    if len(summary) > max_summary_chars:
+        summary = "..." + summary[-(max_summary_chars - 3):]
+    return summary

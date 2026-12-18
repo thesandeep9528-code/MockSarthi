@@ -16,6 +16,7 @@ INTERVIEW_CATEGORIES = [
     "HR",
     "Behavioral",
     "Scenario-Based",
+    "Mixed",
 ]
 
 DIFFICULTY_LEVELS = ["Easy", "Medium", "Hard", "Adaptive"]

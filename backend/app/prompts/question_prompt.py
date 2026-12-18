@@ -34,6 +34,9 @@ CATEGORY_PROMPT_GUIDES: dict[str, str] = {
     "Scenario-Based": """CATEGORY FOCUS — SCENARIO-BASED INTERVIEW:
 - Generate realistic workplace and technical production/team scenarios tailored to the target job role and difficulty.
 - At Hard difficulty, scenarios must involve genuine architectural trade-offs, incident debugging, data/API bottlenecks, or conflicting constraints—never trivial questions labeled as Hard.""",
+    "Mixed": """CATEGORY FOCUS — MIXED INTERVIEW:
+- Generate a balanced, realistic internship/fresher interview mix combining Technical, Project-Based, Problem-Solving, and Behavioral/HR questions tailored to the candidate's resume and target role.
+- Set each question's `subcategory` clearly (e.g., Python, Project Architecture, Behavioral, Problem-Solving) so category-wise evaluation and adaptive difficulty work accurately.""",
 }
 
 DIFFICULTY_CALIBRATION_GUIDES: dict[str, str] = {

@@ -13,6 +13,7 @@ from backend.app.schemas.question import CandidateQuestionView
 SessionStatus = Literal["CREATED", "IN_PROGRESS", "PAUSED", "COMPLETED", "CANCELLED"]
 CommunicationMode = Literal["text", "voice", "video"]
 MessageRole = Literal["interviewer", "candidate", "system"]
+FeedbackMode = Literal["simulation", "practice"]
 
 
 class CreateInterviewSessionRequest(BaseModel):
@@ -30,6 +31,10 @@ class CreateInterviewSessionRequest(BaseModel):
     enable_followups: bool = Field(
         default=True,
         description="Whether contextual follow-up questions are enabled for this session.",
+    )
+    feedback_mode: FeedbackMode = Field(
+        default="simulation",
+        description="simulation = hide detailed scores/ideal answer until final report; practice = show after each answer.",
     )
 
 
@@ -77,6 +82,18 @@ class InterviewerUtterance(BaseModel):
     tts_ready: bool = True
 
 
+class InterviewTimerResponse(BaseModel):
+    """Server-authoritative interview timing state."""
+
+    session_id: str
+    status: SessionStatus
+    duration_minutes: int
+    elapsed_seconds: int = Field(ge=0)
+    remaining_seconds: int = Field(ge=0)
+    is_expired: bool = False
+    server_timestamp: datetime
+
+
 class InterviewProgressResponse(BaseModel):
     """Deterministic interview progress summary."""
 
@@ -88,6 +105,10 @@ class InterviewProgressResponse(BaseModel):
     remaining_questions: int
     completion_percentage: float
     duration_minutes: int
+    total_followups_asked: int = 0
+    elapsed_seconds: int = 0
+    remaining_seconds: int = 0
+    is_time_expired: bool = False
 
 
 class InterviewMessageResponse(BaseModel):
@@ -125,6 +146,8 @@ class InterviewSessionResponse(BaseModel):
     category: str
     difficulty: str
     communication_mode: CommunicationMode
+    feedback_mode: FeedbackMode = "simulation"
+    enable_followups: bool = True
     status: SessionStatus
     current_question_position: int
     total_questions: int
@@ -134,6 +157,81 @@ class InterviewSessionResponse(BaseModel):
     ended_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+    overall_score: Optional[float] = None
+
+
+class CategoryPerformanceSummary(BaseModel):
+    """Category-level aggregate evaluation metrics for the final report."""
+
+    category: str
+    evaluated_count: int
+    average_score: float
+
+
+class QuestionAnswerFeedbackItem(BaseModel):
+    """Per-question answer and evaluation review item for the final report."""
+
+    question_id: str
+    order_index: int
+    category: str
+    subcategory: str
+    difficulty: str
+    question_text: str
+    answer_id: Optional[str] = None
+    answer_content: Optional[str] = None
+    evaluation: Optional[AnswerEvaluationResponse] = None
+    followups: list[FollowUpCandidateView] = Field(default_factory=list)
+
+
+class InterviewReportResponse(BaseModel):
+    """Comprehensive post-interview performance report grounded in real Phase 6 evaluations."""
+
+    session: InterviewSessionResponse
+    overall_score: Optional[float] = None
+    has_sufficient_evaluations: bool = False
+    evaluated_answers_count: int = 0
+    failed_or_pending_evaluations_count: int = 0
+    dimension_averages: Optional[dict[str, float]] = None
+    category_performance: list[CategoryPerformanceSummary] = Field(default_factory=list)
+    total_original_questions: int
+    answered_original_questions: int
+    unanswered_original_questions: int
+    total_followup_questions: int
+    answered_followup_questions: int
+    strongest_areas: list[str] = Field(default_factory=list)
+    weakest_areas: list[str] = Field(default_factory=list)
+    common_mistakes: list[str] = Field(default_factory=list)
+    missing_concepts: list[str] = Field(default_factory=list)
+    improvement_recommendations: list[str] = Field(default_factory=list)
+    next_preparation_steps: list[str] = Field(default_factory=list)
+    disclaimer: str = (
+        "This report reflects your performance on this mock session based on completed AI evaluations. "
+        "It is a preparation guide, not a guarantee of hiring outcomes."
+    )
+    question_reviews: list[QuestionAnswerFeedbackItem] = Field(default_factory=list)
+
+
+class InterviewComparisonItem(BaseModel):
+    """Summary metrics for comparing completed interview sessions."""
+
+    session_id: str
+    target_role: str
+    category: str
+    difficulty: str
+    status: SessionStatus
+    overall_score: Optional[float] = None
+    answered_questions: int
+    total_questions: int
+    total_followups: int
+    duration_minutes: int
+    created_at: datetime
+
+
+class InterviewComparisonResponse(BaseModel):
+    """Comparison across multiple historical interview sessions."""
+
+    sessions: list[InterviewComparisonItem] = Field(default_factory=list)
+    average_score_across_sessions: Optional[float] = None
 
 
 class InterviewTurnResponse(BaseModel):
@@ -147,5 +245,6 @@ class InterviewTurnResponse(BaseModel):
     evaluation: Optional[AnswerEvaluationResponse] = None
     adaptive_decision: Optional[AdaptiveDecisionResponse] = None
     followup_question: Optional[FollowUpCandidateView] = None
+    timer: Optional[InterviewTimerResponse] = None
     llm_tokens_used: Optional[int] = None
     llm_latency_ms: Optional[float] = None

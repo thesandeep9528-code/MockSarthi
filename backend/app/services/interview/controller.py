@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from openai import OpenAI
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -34,6 +34,7 @@ from backend.app.schemas.interview import (
     InterviewAnswerResponse,
     InterviewProgressResponse,
     InterviewSessionResponse,
+    InterviewTimerResponse,
     InterviewTurnResponse,
     InterviewerUtterance,
     SubmitAnswerRequest,
@@ -56,6 +57,7 @@ from backend.app.services.interview.conversation_manager import (
     append_message,
     build_bounded_llm_context,
     get_conversation_history,
+    update_rolling_context_summary,
 )
 from backend.app.services.interview.interviewer_service import generate_interviewer_turn
 from backend.app.services.interview.question_sequencer import (
@@ -64,6 +66,11 @@ from backend.app.services.interview.question_sequencer import (
     get_next_question,
     get_ordered_questions,
     to_candidate_question_view,
+)
+from backend.app.services.interview.report_service import (
+    compute_session_timer,
+    get_session_config_flags,
+    get_session_overall_score,
 )
 
 logger = get_logger("services.interview.controller")
@@ -99,7 +106,21 @@ def _get_session_or_404(db: Session, session_id: str) -> InterviewSessionRecord:
     return record
 
 
-def _to_session_response(record: InterviewSessionRecord) -> InterviewSessionResponse:
+def _assert_session_ownership(
+    record: InterviewSessionRecord,
+    candidate_session_id: Optional[str],
+) -> None:
+    if (
+        candidate_session_id
+        and record.candidate_session_id
+        and record.candidate_session_id != candidate_session_id
+    ):
+        raise MockSarthiError("Access denied for this interview session.", status_code=403)
+
+
+def _to_session_response(db: Session, record: InterviewSessionRecord) -> InterviewSessionResponse:
+    feedback_mode, enable_followups = get_session_config_flags(db, record.id)
+    overall_score = get_session_overall_score(db, record.id)
     return InterviewSessionResponse(
         id=record.id,
         candidate_session_id=record.candidate_session_id,
@@ -110,10 +131,13 @@ def _to_session_response(record: InterviewSessionRecord) -> InterviewSessionResp
         category=record.category,
         difficulty=record.difficulty,
         communication_mode=record.communication_mode,  # type: ignore[arg-type]
+        feedback_mode=feedback_mode,  # type: ignore[arg-type]
+        enable_followups=enable_followups,
         status=record.status,  # type: ignore[arg-type]
         current_question_position=record.current_question_position,
         total_questions=record.total_questions,
         duration_minutes=record.duration_minutes,
+        overall_score=overall_score,
         total_tokens=record.total_tokens,
         started_at=record.started_at,
         ended_at=record.ended_at,
@@ -127,6 +151,16 @@ def _compute_progress(db: Session, record: InterviewSessionRecord) -> InterviewP
     total = max(1, record.total_questions)
     remaining = max(0, record.total_questions - answered_count)
     pct = round((answered_count / total) * 100.0, 2)
+    followups_asked = (
+        db.execute(
+            select(func.count(FollowUpQuestionRecord.id)).where(
+                FollowUpQuestionRecord.session_id == record.id,
+                FollowUpQuestionRecord.generation_status.in_(["issued", "answered"]),
+            )
+        ).scalar()
+        or 0
+    )
+    timer = compute_session_timer(db, record)
     return InterviewProgressResponse(
         session_id=record.id,
         status=record.status,  # type: ignore[arg-type]
@@ -134,8 +168,12 @@ def _compute_progress(db: Session, record: InterviewSessionRecord) -> InterviewP
         total_questions=record.total_questions,
         answered_questions=answered_count,
         remaining_questions=remaining,
+        total_followups_asked=int(followups_asked),
         completion_percentage=pct,
         duration_minutes=record.duration_minutes,
+        elapsed_seconds=timer.elapsed_seconds,
+        remaining_seconds=timer.remaining_seconds,
+        is_time_expired=timer.is_expired,
     )
 
 
@@ -218,12 +256,13 @@ def create_interview_session(
                 "communication_mode": request.communication_mode,
                 "total_questions": len(ordered_questions),
                 "enable_followups": request.enable_followups,
+                "feedback_mode": request.feedback_mode,
             },
         )
         db.commit()
         db.refresh(record)
         logger.info("Created interview session id=%s (%s)", session_id, request.communication_mode)
-        return _to_session_response(record)
+        return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
         logger.error("Database error creating interview session: %s", exc.__class__.__name__)
@@ -246,22 +285,43 @@ def list_interview_sessions(
 
     try:
         records = db.execute(stmt).scalars().all()
-        return [_to_session_response(r) for r in records]
+        return [_to_session_response(db, r) for r in records]
     except SQLAlchemyError as exc:
         logger.error("Database error listing interview sessions: %s", exc.__class__.__name__)
         raise DatabaseConnectionError("Failed to query interview sessions from PostgreSQL.") from exc
 
 
-def get_interview_session(db: Session, session_id: str) -> InterviewSessionResponse:
+def get_interview_session(
+    db: Session,
+    session_id: str,
+    candidate_session_id: Optional[str] = None,
+) -> InterviewSessionResponse:
     """Retrieve an interview session by ID."""
     record = _get_session_or_404(db, session_id)
-    return _to_session_response(record)
+    _assert_session_ownership(record, candidate_session_id)
+    return _to_session_response(db, record)
 
 
-def get_interview_progress(db: Session, session_id: str) -> InterviewProgressResponse:
+def get_interview_progress(
+    db: Session,
+    session_id: str,
+    candidate_session_id: Optional[str] = None,
+) -> InterviewProgressResponse:
     """Return deterministic progress metrics for a session."""
     record = _get_session_or_404(db, session_id)
+    _assert_session_ownership(record, candidate_session_id)
     return _compute_progress(db, record)
+
+
+def get_session_timer(
+    db: Session,
+    session_id: str,
+    candidate_session_id: Optional[str] = None,
+) -> InterviewTimerResponse:
+    """Return server-authoritative elapsed and remaining time for an interview session."""
+    record = _get_session_or_404(db, session_id)
+    _assert_session_ownership(record, candidate_session_id)
+    return compute_session_timer(db, record)
 
 
 def _are_followups_enabled(
@@ -386,7 +446,7 @@ def start_interview(
         raise DatabaseConnectionError("Failed to start interview session in PostgreSQL.") from exc
 
     return InterviewTurnResponse(
-        session=_to_session_response(record),
+        session=_to_session_response(db, record),
         interviewer_utterance=InterviewerUtterance(
             text=llm_turn.interviewer_message,
             utterance_type="introduction",
@@ -396,6 +456,7 @@ def start_interview(
         ),
         active_question=to_candidate_question_view(first_question),
         progress=_compute_progress(db, record),
+        timer=compute_session_timer(db, record),
         llm_tokens_used=tokens_used,
         llm_latency_ms=latency_ms,
     )
@@ -415,6 +476,30 @@ def submit_candidate_answer(
             f"Cannot submit answer when interview status is '{record.status}'. Session must be IN_PROGRESS."
         )
 
+    pre_timer = compute_session_timer(db, record)
+    if pre_timer.is_expired:
+        try:
+            record.status = "COMPLETED"
+            record.ended_at = datetime.now(timezone.utc)
+            _record_event(
+                db,
+                session_id=record.id,
+                event_type="INTERVIEW_TIME_EXPIRED",
+                details={"elapsed_seconds": pre_timer.elapsed_seconds},
+            )
+            _record_event(
+                db,
+                session_id=record.id,
+                event_type="INTERVIEW_COMPLETED",
+                details={"reason": "duration_expired"},
+            )
+            db.commit()
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error completing expired session=%s: %s", session_id, exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to finalize expired interview session.") from exc
+        raise InterviewStateError("Interview duration has expired. Session has been completed.")
+
     answer_text = request.answer_text.strip()
     if not answer_text:
         raise InterviewValidationError("Answer text cannot be empty.")
@@ -429,8 +514,16 @@ def submit_candidate_answer(
         session_id=record.id,
         window_turns=settings.interview_context_window_turns,
     )
+    rolling_summary = update_rolling_context_summary(
+        db,
+        session_id=record.id,
+        window_turns=settings.interview_context_window_turns,
+    )
+    if rolling_summary is not None:
+        record.context_summary = rolling_summary
     session_context = _build_session_context(db, record)
     followups_enabled = _are_followups_enabled(db, record.id, settings)
+    feedback_mode, _ = get_session_config_flags(db, record.id)
 
     # Branch A: Candidate is answering an active follow-up question.
     if active_followup is not None:
@@ -577,7 +670,7 @@ def submit_candidate_answer(
             else (to_candidate_question_view(next_orig_question) if next_orig_question else None)
         )
         return InterviewTurnResponse(
-            session=_to_session_response(record),
+            session=_to_session_response(db, record),
             interviewer_utterance=InterviewerUtterance(
                 text=llm_turn.interviewer_message,
                 utterance_type="question_transition" if scheduled_text else "closing",
@@ -591,6 +684,7 @@ def submit_candidate_answer(
             ),
             active_question=active_q_view,
             progress=_compute_progress(db, record),
+            timer=compute_session_timer(db, record),
             submitted_answer=InterviewAnswerResponse(
                 id=f_answer.id,
                 session_id=f_answer.session_id,
@@ -791,7 +885,7 @@ def submit_candidate_answer(
             else (to_candidate_question_view(next_question) if next_question else None)
         )
         return InterviewTurnResponse(
-            session=_to_session_response(record),
+            session=_to_session_response(db, record),
             interviewer_utterance=InterviewerUtterance(
                 text=llm_turn.interviewer_message,
                 utterance_type="question_transition" if scheduled_text else "closing",
@@ -805,6 +899,7 @@ def submit_candidate_answer(
             ),
             active_question=active_q_view,
             progress=_compute_progress(db, record),
+            timer=compute_session_timer(db, record),
             submitted_answer=InterviewAnswerResponse(
                 id=answer_record.id,
                 session_id=answer_record.session_id,
@@ -813,7 +908,7 @@ def submit_candidate_answer(
                 submission_status=answer_record.submission_status,
                 submitted_at=answer_record.submitted_at,
             ),
-            evaluation=evaluation_response,
+            evaluation=None if feedback_mode == "simulation" else evaluation_response,
             adaptive_decision=adaptive_decision,
             followup_question=followup_view,
             llm_tokens_used=tokens_used,
@@ -918,7 +1013,7 @@ def submit_candidate_answer(
                 evaluation_response = None
 
     return InterviewTurnResponse(
-        session=_to_session_response(record),
+        session=_to_session_response(db, record),
         interviewer_utterance=InterviewerUtterance(
             text=llm_turn.interviewer_message,
             utterance_type="question_transition" if next_question else "closing",
@@ -928,6 +1023,7 @@ def submit_candidate_answer(
         ),
         active_question=to_candidate_question_view(next_question) if next_question else None,
         progress=_compute_progress(db, record),
+        timer=compute_session_timer(db, record),
         submitted_answer=InterviewAnswerResponse(
             id=answer_record.id,
             session_id=answer_record.session_id,
@@ -936,7 +1032,7 @@ def submit_candidate_answer(
             submission_status=answer_record.submission_status,
             submitted_at=answer_record.submitted_at,
         ),
-        evaluation=evaluation_response,
+        evaluation=None if feedback_mode == "simulation" else evaluation_response,
         adaptive_decision=adaptive_decision,
         llm_tokens_used=tokens_used,
         llm_latency_ms=latency_ms,
@@ -956,7 +1052,7 @@ def pause_interview(db: Session, session_id: str) -> InterviewSessionResponse:
         _record_event(db, session_id=record.id, event_type="INTERVIEW_PAUSED")
         db.commit()
         db.refresh(record)
-        return _to_session_response(record)
+        return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
         logger.error("Database error pausing session=%s: %s", session_id, exc.__class__.__name__)
@@ -976,7 +1072,7 @@ def resume_interview(db: Session, session_id: str) -> InterviewSessionResponse:
         _record_event(db, session_id=record.id, event_type="INTERVIEW_RESUMED")
         db.commit()
         db.refresh(record)
-        return _to_session_response(record)
+        return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
         logger.error("Database error resuming session=%s: %s", session_id, exc.__class__.__name__)
@@ -1007,14 +1103,19 @@ def end_interview(
         )
         db.commit()
         db.refresh(record)
-        return _to_session_response(record)
+        return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
         logger.error("Database error ending session=%s: %s", session_id, exc.__class__.__name__)
         raise DatabaseConnectionError("Failed to end interview session.") from exc
 
 
-def get_session_history(db: Session, session_id: str):
+def get_session_history(
+    db: Session,
+    session_id: str,
+    candidate_session_id: Optional[str] = None,
+):
     """Return isolated, ordered conversation history for an interview session."""
-    _get_session_or_404(db, session_id)
+    record = _get_session_or_404(db, session_id)
+    _assert_session_ownership(record, candidate_session_id)
     return get_conversation_history(db, session_id)

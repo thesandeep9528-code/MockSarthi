@@ -106,6 +106,20 @@ class FollowUpValidationError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class VoiceValidationError(MockSarthiError):
+    """Raised when voice audio input, format, size, or state validation fails."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
+class VoiceProcessingError(MockSarthiError):
+    """Raised when Speech-to-Text or Text-to-Speech processing fails."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_502_BAD_GATEWAY)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

@@ -13,6 +13,7 @@ InterviewCategory = Literal[
     "HR",
     "Behavioral",
     "Scenario-Based",
+    "Mixed",
 ]
 
 DifficultyLevel = Literal["Easy", "Medium", "Hard", "Adaptive"]

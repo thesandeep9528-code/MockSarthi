@@ -10,9 +10,12 @@ from backend.app.database.session import get_db
 from backend.app.schemas.interview import (
     CreateInterviewSessionRequest,
     EndInterviewRequest,
+    InterviewComparisonResponse,
     InterviewMessageResponse,
     InterviewProgressResponse,
+    InterviewReportResponse,
     InterviewSessionResponse,
+    InterviewTimerResponse,
     InterviewTurnResponse,
     SubmitAnswerRequest,
 )
@@ -24,11 +27,16 @@ from backend.app.services.interview.controller import (
     get_interview_progress,
     get_interview_session,
     get_session_history,
+    get_session_timer,
     list_interview_sessions,
     pause_interview,
     resume_interview,
     start_interview,
     submit_candidate_answer,
+)
+from backend.app.services.interview.report_service import (
+    build_interview_report,
+    compare_interview_sessions,
 )
 
 router = APIRouter(prefix="/api/v1/interviews", tags=["Interview Engine"])
@@ -63,16 +71,39 @@ def list_sessions(
 
 
 @router.get(
+    "/sessions/compare",
+    response_model=InterviewComparisonResponse,
+    summary="Compare completed interview sessions",
+)
+def compare_sessions(
+    session_ids: list[str] = Query(..., min_length=2, max_length=10),
+    candidate_session_id: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> InterviewComparisonResponse:
+    """Compare scores and progress across multiple interview sessions."""
+    return compare_interview_sessions(
+        db=db,
+        session_ids=session_ids,
+        candidate_session_id=candidate_session_id,
+    )
+
+
+@router.get(
     "/sessions/{session_id}",
     response_model=InterviewSessionResponse,
     summary="Get interview session details",
 )
 def get_session(
     session_id: str,
+    candidate_session_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> InterviewSessionResponse:
     """Return full metadata and state of an interview session."""
-    return get_interview_session(db=db, session_id=session_id)
+    return get_interview_session(
+        db=db,
+        session_id=session_id,
+        candidate_session_id=candidate_session_id,
+    )
 
 
 @router.post(
@@ -124,10 +155,15 @@ def submit_answer(
 )
 def conversation_history(
     session_id: str,
+    candidate_session_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[InterviewMessageResponse]:
     """Return ordered conversation messages strictly isolated to this session."""
-    return get_session_history(db=db, session_id=session_id)
+    return get_session_history(
+        db=db,
+        session_id=session_id,
+        candidate_session_id=candidate_session_id,
+    )
 
 
 @router.post(
@@ -177,7 +213,48 @@ def end_session(
 )
 def session_progress(
     session_id: str,
+    candidate_session_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> InterviewProgressResponse:
     """Return deterministic question completion progress."""
-    return get_interview_progress(db=db, session_id=session_id)
+    return get_interview_progress(
+        db=db,
+        session_id=session_id,
+        candidate_session_id=candidate_session_id,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/timer",
+    response_model=InterviewTimerResponse,
+    summary="Get server-authoritative interview timer",
+)
+def session_timer(
+    session_id: str,
+    candidate_session_id: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> InterviewTimerResponse:
+    """Return elapsed and remaining time computed from server timestamps."""
+    return get_session_timer(
+        db=db,
+        session_id=session_id,
+        candidate_session_id=candidate_session_id,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/report",
+    response_model=InterviewReportResponse,
+    summary="Get detailed final performance report for an interview session",
+)
+def session_report(
+    session_id: str,
+    candidate_session_id: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+) -> InterviewReportResponse:
+    """Aggregate Phase 6 evaluations, category breakdown, and preparation recommendations."""
+    return build_interview_report(
+        db=db,
+        session_id=session_id,
+        candidate_session_id=candidate_session_id,
+    )

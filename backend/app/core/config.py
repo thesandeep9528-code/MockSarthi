@@ -117,6 +117,18 @@ class Settings(BaseModel):
     followup_temperature: float = Field(default=0.2)
     followup_max_tokens: int = Field(default=1024)
 
+    # Real-Time Voice Interview Mode Settings (Phase 10)
+    stt_model: str = Field(default="whisper-1")
+    tts_model: str = Field(default="tts-1")
+    tts_voice: str = Field(default="alloy")
+    tts_speed: float = Field(default=1.0)
+    voice_max_audio_mb: int = Field(default=20)
+    voice_max_audio_seconds: int = Field(default=300)
+    voice_min_audio_bytes: int = Field(default=512)
+    voice_retain_audio_default: bool = Field(default=False)
+    voice_audio_storage_dir: Path = Field(default_factory=lambda: PROJECT_ROOT / "storage" / "voice_audio")
+    voice_default_language: Optional[str] = Field(default=None)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -221,4 +233,18 @@ def get_settings() -> Settings:
         ),
         followup_temperature=float(os.getenv("FOLLOWUP_TEMPERATURE", "0.2")),
         followup_max_tokens=int(os.getenv("FOLLOWUP_MAX_TOKENS", "1024")),
+        stt_model=os.getenv("OPENAI_STT_MODEL", "whisper-1").strip(),
+        tts_model=os.getenv("OPENAI_TTS_MODEL", "tts-1").strip(),
+        tts_voice=os.getenv("OPENAI_TTS_VOICE", "alloy").strip(),
+        tts_speed=float(os.getenv("OPENAI_TTS_SPEED", "1.0")),
+        voice_max_audio_mb=int(os.getenv("VOICE_MAX_AUDIO_MB", "20")),
+        voice_max_audio_seconds=int(os.getenv("VOICE_MAX_AUDIO_SECONDS", "300")),
+        voice_min_audio_bytes=int(os.getenv("VOICE_MIN_AUDIO_BYTES", "512")),
+        voice_retain_audio_default=_parse_bool(os.getenv("VOICE_RETAIN_AUDIO_DEFAULT"), default=False),
+        voice_audio_storage_dir=(
+            Path(os.getenv("VOICE_AUDIO_STORAGE_DIR"))
+            if os.getenv("VOICE_AUDIO_STORAGE_DIR")
+            else PROJECT_ROOT / "storage" / "voice_audio"
+        ),
+        voice_default_language=os.getenv("VOICE_DEFAULT_LANGUAGE") or None,
     )
