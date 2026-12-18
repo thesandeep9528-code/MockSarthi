@@ -429,3 +429,76 @@ def test_recording_browser_widgets_render_and_pass_js_syntax(monkeypatch: pytest
                 check=False,
             )
             assert proc.returncode == 0, proc.stderr
+
+        # Execute transcript-seek player JS in Node DOM harness
+        seek_script = re.search(r"<script>(.*?)</script>", rendered[1], flags=re.DOTALL).group(1)
+        seek_harness = """
+        const rows = [];
+        const player = { currentTime: 0, play() { return Promise.resolve(); } };
+        const listEl = { innerHTML: "", appendChild(r) { rows.push(r); } };
+        global.document = {
+          getElementById(id) { return id === "ms-hist-player" ? player : listEl; },
+          createElement() { return { style: {}, innerHTML: "", onclick: null }; },
+        };
+        """ + seek_script + """
+        if (rows.length !== 1 || !rows[0].onclick) throw new Error("Missing seek row");
+        rows[0].onclick();
+        if (player.currentTime !== 1.5) throw new Error("Seek did not update currentTime");
+        console.log("NODE_RECORDING_SEEK_OK");
+        """
+        proc2 = subprocess.run(
+            [node_bin, "-e", seek_harness],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        assert proc2.returncode == 0, proc2.stderr
+        assert "NODE_RECORDING_SEEK_OK" in proc2.stdout
+
+
+def test_s3_private_storage_adapter_save_presign_and_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify S3 storage branch handles missing credentials, upload, presigned URLs, and deletion."""
+    from backend.app.core.config import Settings
+    from backend.app.core.exceptions import ConfigurationError
+    from backend.app.services.recording.storage_adapter import (
+        delete_recording_object,
+        generate_s3_presigned_url,
+        save_recording_object,
+    )
+
+    bad_settings = Settings(recording_storage_provider="s3")
+    with pytest.raises(ConfigurationError):
+        save_recording_object(b"WEBM" * 100, "sess-1", "webm", bad_settings)
+
+    calls: list[tuple[str, dict]] = []
+
+    class _FakeS3Client:
+        def put_object(self, **kwargs):
+            calls.append(("put_object", kwargs))
+
+        def generate_presigned_url(self, op, Params, ExpiresIn):
+            calls.append(("presign", {"op": op, "Params": Params, "ExpiresIn": ExpiresIn}))
+            return f"https://s3.example.com/{Params['Bucket']}/{Params['Key']}?X-Amz-Expires={ExpiresIn}"
+
+        def delete_object(self, **kwargs):
+            calls.append(("delete_object", kwargs))
+
+    monkeypatch.setattr(
+        "backend.app.services.recording.storage_adapter._build_s3_client",
+        lambda settings: _FakeS3Client(),
+    )
+    s3_settings = Settings(
+        recording_storage_provider="s3",
+        recording_s3_bucket="mocksarthi-private",
+        recording_signed_url_ttl_seconds=180,
+    )
+    provider, key = save_recording_object(b"WEBM" * 100, "sess-s3", "webm", s3_settings)
+    assert provider == "s3"
+    assert key.startswith("sess-s3/")
+
+    url, _ = generate_s3_presigned_url(key, s3_settings)
+    assert "mocksarthi-private" in url and "X-Amz-Expires=180" in url
+
+    assert delete_recording_object("s3", key, s3_settings) is True
+    assert [c[0] for c in calls] == ["put_object", "presign", "delete_object"]
