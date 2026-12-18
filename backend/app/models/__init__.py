@@ -1,1 +1,5 @@
-"""SQLAlchemy ORM models package (interview schema will be added in Phase 2)."""
+"""SQLAlchemy ORM models package."""
+
+from backend.app.models.resume import ResumeRecord
+
+__all__ = ["ResumeRecord"]

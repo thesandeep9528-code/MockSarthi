@@ -6,6 +6,7 @@ from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 
+from frontend.components.resume_panel import render_resume_panel
 from frontend.components.status_panel import render_status_panel
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
 
 st.set_page_config(page_title="MockSarthi", page_icon="🎯", layout="centered")
 st.title("MockSarthi — Your AI Interview Companion")
-st.caption("Phase 1: Project Foundation (Backend & Database Connectivity)")
+st.caption("Phase 2: GenAI Resume Intelligence Engine")
 
 render_status_panel(BACKEND_URL)
+render_resume_panel(BACKEND_URL)

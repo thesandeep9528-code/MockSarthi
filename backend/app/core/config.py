@@ -27,6 +27,13 @@ def _parse_csv(value: Optional[str], default: list[str]) -> list[str]:
     return items or default
 
 
+def _resolve_storage_dir(value: Optional[str]) -> Path:
+    if not value:
+        return PROJECT_ROOT / "storage" / "resumes"
+    path = Path(value)
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
 class Settings(BaseModel):
     """Validated application settings."""
 
@@ -51,9 +58,16 @@ class Settings(BaseModel):
     postgres_password: str = Field(default="")
     database_url_override: Optional[str] = Field(default=None)
 
-    # Prepared for Phase 2+ GenAI integration (unused in Phase 1)
+    # OpenAI Configuration (Phase 2+)
     openai_api_key: Optional[str] = Field(default=None)
     openai_model: str = Field(default="gpt-4o-mini")
+    openai_temperature: float = Field(default=0.0)
+    openai_max_tokens: int = Field(default=4096)
+
+    # Resume Upload & Extraction Settings
+    max_resume_file_size_mb: int = Field(default=10)
+    min_resume_text_chars: int = Field(default=80)
+    resume_storage_dir: Path = Field(default_factory=lambda: PROJECT_ROOT / "storage" / "resumes")
 
     @property
     def database_url(self) -> str:
@@ -111,4 +125,9 @@ def get_settings() -> Settings:
         database_url_override=os.getenv("DATABASE_URL") or None,
         openai_api_key=os.getenv("OPENAI_API_KEY") or None,
         openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        openai_temperature=float(os.getenv("OPENAI_TEMPERATURE", "0.0")),
+        openai_max_tokens=int(os.getenv("OPENAI_MAX_TOKENS", "4096")),
+        max_resume_file_size_mb=int(os.getenv("MAX_RESUME_FILE_SIZE_MB", "10")),
+        min_resume_text_chars=int(os.getenv("MIN_RESUME_TEXT_CHARS", "80")),
+        resume_storage_dir=_resolve_storage_dir(os.getenv("RESUME_STORAGE_DIR")),
     )

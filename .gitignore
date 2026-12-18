@@ -26,6 +26,9 @@ htmlcov/
 *.log
 logs/
 
+# Uploaded candidate files (never commit sensitive resumes)
+storage/
+
 # OS & Editor files
 .DS_Store
 Thumbs.db

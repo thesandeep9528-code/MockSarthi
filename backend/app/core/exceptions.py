@@ -25,6 +25,38 @@ class DatabaseConnectionError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
+class ConfigurationError(MockSarthiError):
+    """Raised when required service configuration (e.g. API key) is missing."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
+class ResumeValidationError(MockSarthiError):
+    """Raised when an uploaded resume file fails type, size, or integrity validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
+class ResumeExtractionError(MockSarthiError):
+    """Raised when PDF text extraction fails or the PDF has no extractable text."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+class LLMServiceError(MockSarthiError):
+    """Raised when the LLM provider fails, times out, hits rate limits, or returns invalid output."""
+
+    def __init__(
+        self,
+        message: str,
+        status_code: int = status.HTTP_502_BAD_GATEWAY,
+    ):
+        super().__init__(message=message, status_code=status_code)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 
