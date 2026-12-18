@@ -138,6 +138,18 @@ class Settings(BaseModel):
     webrtc_turn_credential: Optional[str] = Field(default=None)
     webrtc_ice_transport_policy: str = Field(default="all")
 
+    # Interview Recording & Transcript Management Settings (Phase 13)
+    recording_storage_provider: str = Field(default="local")
+    recording_storage_dir: Path = Field(default_factory=lambda: PROJECT_ROOT / "storage" / "recordings")
+    recording_max_file_mb: int = Field(default=150)
+    recording_signed_url_ttl_seconds: int = Field(default=300)
+    recording_token_secret: Optional[str] = Field(default=None)
+    recording_s3_bucket: Optional[str] = Field(default=None)
+    recording_s3_region: Optional[str] = Field(default=None)
+    recording_s3_endpoint_url: Optional[str] = Field(default=None)
+    recording_s3_access_key_id: Optional[str] = Field(default=None)
+    recording_s3_secret_access_key: Optional[str] = Field(default=None)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -264,4 +276,18 @@ def get_settings() -> Settings:
         webrtc_turn_username=os.getenv("WEBRTC_TURN_USERNAME") or None,
         webrtc_turn_credential=os.getenv("WEBRTC_TURN_CREDENTIAL") or None,
         webrtc_ice_transport_policy=os.getenv("WEBRTC_ICE_TRANSPORT_POLICY", "all").strip().lower(),
+        recording_storage_provider=os.getenv("RECORDING_STORAGE_PROVIDER", "local").strip().lower(),
+        recording_storage_dir=(
+            Path(os.getenv("RECORDING_STORAGE_DIR"))
+            if os.getenv("RECORDING_STORAGE_DIR")
+            else PROJECT_ROOT / "storage" / "recordings"
+        ),
+        recording_max_file_mb=int(os.getenv("RECORDING_MAX_FILE_MB", "150")),
+        recording_signed_url_ttl_seconds=int(os.getenv("RECORDING_SIGNED_URL_TTL_SECONDS", "300")),
+        recording_token_secret=os.getenv("RECORDING_TOKEN_SECRET") or None,
+        recording_s3_bucket=os.getenv("RECORDING_S3_BUCKET") or None,
+        recording_s3_region=os.getenv("RECORDING_S3_REGION") or None,
+        recording_s3_endpoint_url=os.getenv("RECORDING_S3_ENDPOINT_URL") or None,
+        recording_s3_access_key_id=os.getenv("RECORDING_S3_ACCESS_KEY_ID") or None,
+        recording_s3_secret_access_key=os.getenv("RECORDING_S3_SECRET_ACCESS_KEY") or None,
     )

@@ -1101,6 +1101,14 @@ def end_interview(
             event_type=event_type,
             details={"reason": request.reason} if request.reason else None,
         )
+        try:
+            from backend.app.services.recording.recording_service import (
+                auto_stop_active_recordings_for_session,
+            )
+
+            auto_stop_active_recordings_for_session(db, record.id)
+        except Exception as rec_exc:
+            logger.warning("Auto-stop recording hook failed safely for session=%s: %s", record.id, rec_exc)
         db.commit()
         db.refresh(record)
         return _to_session_response(db, record)

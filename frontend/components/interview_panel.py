@@ -14,6 +14,10 @@ from frontend.components.question_panel import (
     fetch_question_sets,
     generate_questions_from_backend,
 )
+from frontend.components.recording_component import (
+    render_media_player_with_transcript_seek,
+    render_recording_controls_widget,
+)
 from frontend.components.resume_panel import fetch_resume_list
 from frontend.components.video_interview_component import render_video_interview_console
 from frontend.components.voice_capture_component import render_voice_console
@@ -412,9 +416,21 @@ def _render_history_and_comparison(base: str, candidate_session_id: str) -> None
     for s in sessions:
         score_txt = f"{s['overall_score']:.1f}/100" if s.get("overall_score") is not None else "N/A"
         created_str = str(s.get("created_at", ""))[:19].replace("T", " ")
+        rec_base = base.replace("/api/v1/interviews", "/api/v1/recordings")
+        ok_sum, sum_data = _api_get(
+            f"{rec_base}/sessions/{s['id']}/summary",
+            params={"candidate_session_id": candidate_session_id},
+        )
+        avail_txt = ""
+        if ok_sum and isinstance(sum_data, dict):
+            avail_txt = (
+                f" | Rec: {'Yes' if sum_data.get('recording_available') else 'No'}"
+                f" | Transcript: {'Yes' if sum_data.get('transcript_available') else 'No'}"
+                f" | Report: {'Yes' if sum_data.get('evaluation_available') else 'No'}"
+            )
         label = (
             f"{created_str} | {s['target_role']} ({s['category']} / {s['difficulty']}) | "
-            f"{s['duration_minutes']}m | Status: `{s['status']}` | Score: **{score_txt}**"
+            f"{s['duration_minutes']}m | Mode: `{s['communication_mode']}` | Status: `{s['status']}` | Score: **{score_txt}**{avail_txt}"
         )
         col_l, col_r = st.columns([4, 1])
         col_l.write(label)
@@ -796,6 +812,50 @@ def render_interview_panel(backend_url: str) -> None:
                                 st.error(str(turn_res))
 
             if sess["status"] in {"IN_PROGRESS", "PAUSED"}:
+                with st.expander("Recording & Transcript Consent Controls (Optional)", expanded=False):
+                    st.caption(
+                        "Separate Consent: Recording and transcript storage are disabled by default. "
+                        "You can participate without agreeing to either. Stored recordings can be deleted anytime from Interview History."
+                    )
+                    rc1, rc2 = st.columns(2)
+                    with rc1:
+                        rec_type_choice = st.radio(
+                            "Recording Format",
+                            options=["audio", "video_audio"],
+                            format_func=lambda x: "Audio-Only Recording" if x == "audio" else "Video + Audio Recording",
+                            key=f"p13_rectype_{active_id}",
+                        )
+                        rec_consent = st.checkbox(
+                            "I consent to recording this interview session for private playback.",
+                            value=False,
+                            key=f"p13_recconsent_{active_id}",
+                        )
+                    with rc2:
+                        tr_consent = st.checkbox(
+                            "I consent to generating & storing a speaker-labeled transcript.",
+                            value=False,
+                            key=f"p13_trconsent_{active_id}",
+                        )
+                        if st.button("Save Transcript Consent", key=f"p13_save_trc_{active_id}"):
+                            rec_base = f"{backend_url.rstrip('/')}/api/v1/recordings"
+                            ok_tc, tc_res = _api_post(
+                                f"{rec_base}/sessions/{active_id}/transcript/consent",
+                                payload={"consent_granted": tr_consent, "candidate_session_id": candidate_session_id},
+                            )
+                            if ok_tc:
+                                st.success("Transcript consent preference saved.")
+                            else:
+                                st.error(str(tc_res))
+
+                    render_recording_controls_widget(
+                        backend_url=backend_url,
+                        session_id=active_id,
+                        candidate_session_id=candidate_session_id,
+                        recording_type=rec_type_choice,
+                        consent_granted=rec_consent,
+                        interview_status=sess["status"],
+                    )
+
                 if fb_mode == "simulation":
                     st.caption(
                         "Simulation Mode active: detailed answer scores and ideal answers are hidden until the interview completes."
@@ -813,6 +873,104 @@ def render_interview_panel(backend_url: str) -> None:
 
             if sess["status"] == "COMPLETED":
                 _render_final_report(base, active_id, candidate_session_id)
+                rec_base = f"{backend_url.rstrip('/')}/api/v1/recordings"
+                st.divider()
+                st.markdown("### Session Recording & Transcript Archive")
+
+                ok_tr, tr_data = _api_get(
+                    f"{rec_base}/sessions/{active_id}/transcript",
+                    params={"candidate_session_id": candidate_session_id},
+                )
+                tr_segments: list[dict[str, Any]] = []
+                if ok_tr and isinstance(tr_data, dict):
+                    tr_segments = tr_data.get("segments_corrected") or tr_data.get("segments_original") or []
+
+                if st.button("Generate / Refresh Consented Transcript", key=f"p13_gen_tr_{active_id}"):
+                    ok_gt, gt_res = _api_post(
+                        f"{rec_base}/sessions/{active_id}/transcript/generate?candidate_session_id={candidate_session_id}"
+                    )
+                    if ok_gt:
+                        st.rerun()
+                    else:
+                        st.warning(str(gt_res))
+
+                ok_recs, recs = _api_get(
+                    f"{rec_base}/sessions/{active_id}",
+                    params={"candidate_session_id": candidate_session_id},
+                )
+                saved_recs = [r for r in (recs if ok_recs and isinstance(recs, list) else []) if r.get("recording_state") == "SAVED"]
+                for r in saved_recs:
+                    ok_pb, pb = _api_post(
+                        f"{rec_base}/{r['id']}/playback-url?candidate_session_id={candidate_session_id}"
+                    )
+                    if ok_pb and isinstance(pb, dict):
+                        pb_url = pb["playback_url"]
+                        if pb_url.startswith("/"):
+                            pb_url = f"{backend_url.rstrip('/')}{pb_url}"
+                        st.markdown(f"**Recording `{r['id'][:8]}` ({r['recording_type']}, {r.get('file_format')})**")
+                        render_media_player_with_transcript_seek(
+                            playback_url=pb_url,
+                            recording_type=r["recording_type"],
+                            segments=tr_segments,
+                        )
+                        if st.checkbox(f"Confirm delete recording {r['id'][:8]}", key=f"p13_del_rec_chk_{r['id']}"):
+                            if st.button(f"Delete Recording {r['id'][:8]}", key=f"p13_del_rec_btn_{r['id']}"):
+                                try:
+                                    dr = httpx.delete(
+                                        f"{rec_base}/{r['id']}",
+                                        params={"confirm": "true", "candidate_session_id": candidate_session_id},
+                                        timeout=15.0,
+                                    )
+                                    if dr.status_code < 400:
+                                        st.success("Recording deleted.")
+                                        st.rerun()
+                                    else:
+                                        st.error(dr.text)
+                                except Exception as exc:
+                                    st.error(str(exc))
+
+                if tr_segments:
+                    with st.expander("Transcript Viewer & Correction", expanded=False):
+                        edited_rows: list[dict[str, Any]] = []
+                        for idx, seg in enumerate(tr_segments):
+                            ts = f"{seg.get('timestamp_seconds')}s" if seg.get("timestamp_seconds") is not None else "-"
+                            new_txt = st.text_input(
+                                f"[{ts}] {seg['speaker']} (Turn {seg['turn_number']})",
+                                value=seg["text"],
+                                key=f"p13_seg_{active_id}_{idx}",
+                            )
+                            row_copy = dict(seg)
+                            row_copy["text"] = new_txt
+                            edited_rows.append(row_copy)
+                        if st.button("Save Transcript Corrections", key=f"p13_save_corr_{active_id}"):
+                            try:
+                                pr = httpx.patch(
+                                    f"{rec_base}/sessions/{active_id}/transcript",
+                                    json={"segments": edited_rows, "candidate_session_id": candidate_session_id},
+                                    timeout=15.0,
+                                )
+                                if pr.status_code < 400:
+                                    st.success("Transcript corrections saved (original preserved).")
+                                    st.rerun()
+                                else:
+                                    st.error(pr.text)
+                            except Exception as exc:
+                                st.error(str(exc))
+                        if st.checkbox("Confirm delete transcript", key=f"p13_del_tr_chk_{active_id}"):
+                            if st.button("Delete Transcript", key=f"p13_del_tr_btn_{active_id}"):
+                                try:
+                                    dt = httpx.delete(
+                                        f"{rec_base}/sessions/{active_id}/transcript",
+                                        params={"confirm": "true", "candidate_session_id": candidate_session_id},
+                                        timeout=15.0,
+                                    )
+                                    if dt.status_code < 400:
+                                        st.success("Transcript deleted.")
+                                        st.rerun()
+                                    else:
+                                        st.error(dt.text)
+                                except Exception as exc:
+                                    st.error(str(exc))
 
     st.divider()
     _render_history_and_comparison(base, candidate_session_id)

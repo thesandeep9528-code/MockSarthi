@@ -127,6 +127,27 @@ class VideoSignalingError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class RecordingValidationError(MockSarthiError):
+    """Raised when recording consent, file type, or size validation fails."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
+class RecordingStateError(MockSarthiError):
+    """Raised when an invalid recording state transition or duplicate recording occurs."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_409_CONFLICT)
+
+
+class RecordingStorageError(MockSarthiError):
+    """Raised when private recording storage or deletion fails."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_502_BAD_GATEWAY)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 
