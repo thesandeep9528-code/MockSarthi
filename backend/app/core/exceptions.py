@@ -120,6 +120,13 @@ class VoiceProcessingError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_502_BAD_GATEWAY)
 
 
+class VideoSignalingError(MockSarthiError):
+    """Raised when WebRTC signaling or media state validation fails."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

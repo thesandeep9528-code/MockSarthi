@@ -15,6 +15,7 @@ from frontend.components.question_panel import (
     generate_questions_from_backend,
 )
 from frontend.components.resume_panel import fetch_resume_list
+from frontend.components.video_interview_component import render_video_interview_console
 from frontend.components.voice_capture_component import render_voice_console
 
 
@@ -273,8 +274,12 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
             enable_followups = st.checkbox("Enable Contextual Follow-Up Questions", value=True, key="p9_followups")
             comm_mode_new = st.radio(
                 "Interview Mode",
-                options=["text", "voice"],
-                format_func=lambda x: "Text Interview" if x == "text" else "Voice Interview (Microphone + AI Speech)",
+                options=["text", "voice", "video"],
+                format_func=lambda x: (
+                    "Text Interview"
+                    if x == "text"
+                    else ("Voice Interview (Mic + AI Speech)" if x == "voice" else "Video Interview (Webcam + Mic + AI)")
+                ),
                 horizontal=True,
                 key="p10_comm_mode_new",
             )
@@ -318,7 +323,7 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
                             if ok_s:
                                 st.session_state["active_interview_id"] = created["id"]
                                 st.session_state["active_interview_turn"] = turn
-                                if comm_mode_new == "voice":
+                                if comm_mode_new in {"voice", "video"}:
                                     ok_tts, tts_res = _api_post(
                                         f"{backend_url.rstrip('/')}/api/v1/voice/sessions/{created['id']}/tts",
                                         payload={"candidate_session_id": candidate_session_id},
@@ -352,8 +357,12 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
             fu_existing = st.checkbox("Enable Contextual Follow-Ups", value=True, key="iv_fu_existing")
             comm_existing = st.radio(
                 "Interview Mode",
-                options=["text", "voice"],
-                format_func=lambda x: "Text Interview" if x == "text" else "Voice Interview (Microphone + AI Speech)",
+                options=["text", "voice", "video"],
+                format_func=lambda x: (
+                    "Text Interview"
+                    if x == "text"
+                    else ("Voice Interview (Mic + AI Speech)" if x == "voice" else "Video Interview (Webcam + Mic + AI)")
+                ),
                 horizontal=True,
                 key="p10_comm_existing",
             )
@@ -377,7 +386,7 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
                     if ok_start:
                         st.session_state["active_interview_id"] = created["id"]
                         st.session_state["active_interview_turn"] = turn
-                        if comm_existing == "voice":
+                        if comm_existing in {"voice", "video"}:
                             ok_tts, tts_res = _api_post(
                                 f"{backend_url.rstrip('/')}/api/v1/voice/sessions/{created['id']}/tts",
                                 payload={"candidate_session_id": candidate_session_id},
@@ -445,11 +454,12 @@ def _render_history_and_comparison(base: str, candidate_session_id: str) -> None
 
 
 def render_interview_panel(backend_url: str) -> None:
-    """Render Phase 9–10 Text & Voice Interview Mode, Report, and History."""
+    """Render Phase 9–11 Text, Voice & Video Interview Mode, Report, and History."""
     st.divider()
-    st.subheader("AI Interview Mode — Text & Voice (Phases 9–10)")
+    st.subheader("AI Interview Mode — Text, Voice & Video (Phases 9–11)")
     base = f"{backend_url.rstrip('/')}/api/v1/interviews"
     voice_base = f"{backend_url.rstrip('/')}/api/v1/voice"
+    video_base = f"{backend_url.rstrip('/')}/api/v1/video"
     eval_base = f"{backend_url.rstrip('/')}/api/v1/evaluations"
     adaptive_base = f"{backend_url.rstrip('/')}/api/v1/adaptive"
 
@@ -547,12 +557,15 @@ def render_interview_panel(backend_url: str) -> None:
             with b3:
                 if sess["status"] in {"CREATED", "IN_PROGRESS", "PAUSED"}:
                     cur_mode = sess.get("communication_mode", "text")
-                    next_mode = "text" if cur_mode == "voice" else "voice"
-                    switch_label = "Switch to Text Mode" if cur_mode == "voice" else "Switch to Voice Mode"
-                    if st.button(switch_label, key="p10_switch_mode"):
+                    switch_target = st.selectbox(
+                        "Switch Mode",
+                        options=[m for m in ["text", "voice", "video"] if m != cur_mode],
+                        key="p11_switch_select",
+                    )
+                    if st.button(f"Switch to {switch_target.title()}", key="p10_switch_mode"):
                         ok_sw, res_sw = _api_post(
-                            f"{voice_base}/sessions/{active_id}/mode",
-                            payload={"target_mode": next_mode, "candidate_session_id": candidate_session_id},
+                            f"{video_base}/sessions/{active_id}/mode",
+                            payload={"target_mode": switch_target, "candidate_session_id": candidate_session_id},
                         )
                         if ok_sw:
                             st.rerun()
@@ -595,7 +608,46 @@ def render_interview_panel(backend_url: str) -> None:
                             st.write(f"**Output:** {coding_spec.get('output_format', '')}")
                             st.write(f"**Constraints:** {', '.join(coding_spec.get('constraints', []))}")
 
-                    if sess.get("communication_mode") == "voice":
+                    if sess.get("communication_mode") == "video":
+                        st.markdown("#### Video Interview Call (WebRTC)")
+                        vc1, vc2, vc3 = st.columns(3)
+                        with vc1:
+                            v_lang = st.selectbox(
+                                "Speech Language",
+                                options=["", "en", "hi"],
+                                format_func=lambda x: "Auto (English / Hinglish)" if x == "" else ("English (en)" if x == "en" else "Hindi / Hinglish (hi)"),
+                                key="p11_lang_pref",
+                            )
+                        with vc2:
+                            v_consent = st.checkbox(
+                                "Consent to store raw audio",
+                                value=False,
+                                help="Video is never recorded or stored. Audio is discarded unless you opt in.",
+                                key="p11_consent_audio",
+                            )
+                        with vc3:
+                            if st.button("Speak / Replay Question", key="p11_replay_tts"):
+                                ok_tts, tts_res = _api_post(
+                                    f"{voice_base}/sessions/{active_id}/tts",
+                                    payload={"candidate_session_id": candidate_session_id},
+                                )
+                                if ok_tts and isinstance(tts_res, dict) and tts_res.get("tts_audio_base64"):
+                                    st.session_state["p10_latest_tts_b64"] = tts_res["tts_audio_base64"]
+                                else:
+                                    st.warning(f"TTS unavailable (text shown above): {tts_res}")
+
+                        render_video_interview_console(
+                            backend_url=backend_url,
+                            session_id=active_id,
+                            question_id=active_q["id"],
+                            candidate_session_id=candidate_session_id,
+                            language=v_lang,
+                            consent_retain_audio=v_consent,
+                            initial_tts_base64=st.session_state.get("p10_latest_tts_b64", ""),
+                        )
+                        if st.button("Sync Video Session", key="p11_sync_ws"):
+                            st.rerun()
+                    elif sess.get("communication_mode") == "voice":
                         st.markdown("#### Voice Interview Controls")
                         vcol1, vcol2, vcol3 = st.columns(3)
                         with vcol1:

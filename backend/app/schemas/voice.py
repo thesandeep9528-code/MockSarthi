@@ -115,9 +115,9 @@ class VoiceTTSResponse(BaseModel):
 
 
 class VoiceModeSwitchRequest(BaseModel):
-    """Switch active session between text and voice without resetting interview state."""
+    """Switch active session between text, voice, and video without resetting interview state."""
 
-    target_mode: Literal["text", "voice"]
+    target_mode: Literal["text", "voice", "video"]
     candidate_session_id: Optional[str] = None
 
 

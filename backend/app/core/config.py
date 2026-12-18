@@ -129,6 +129,15 @@ class Settings(BaseModel):
     voice_audio_storage_dir: Path = Field(default_factory=lambda: PROJECT_ROOT / "storage" / "voice_audio")
     voice_default_language: Optional[str] = Field(default=None)
 
+    # Real-Time Video Interview Mode / WebRTC Settings (Phase 11)
+    webrtc_stun_urls: list[str] = Field(
+        default_factory=lambda: ["stun:stun.l.google.com:19302"]
+    )
+    webrtc_turn_url: Optional[str] = Field(default=None)
+    webrtc_turn_username: Optional[str] = Field(default=None)
+    webrtc_turn_credential: Optional[str] = Field(default=None)
+    webrtc_ice_transport_policy: str = Field(default="all")
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -247,4 +256,12 @@ def get_settings() -> Settings:
             else PROJECT_ROOT / "storage" / "voice_audio"
         ),
         voice_default_language=os.getenv("VOICE_DEFAULT_LANGUAGE") or None,
+        webrtc_stun_urls=_parse_csv(
+            os.getenv("WEBRTC_STUN_URLS"),
+            default=["stun:stun.l.google.com:19302"],
+        ),
+        webrtc_turn_url=os.getenv("WEBRTC_TURN_URL") or None,
+        webrtc_turn_username=os.getenv("WEBRTC_TURN_USERNAME") or None,
+        webrtc_turn_credential=os.getenv("WEBRTC_TURN_CREDENTIAL") or None,
+        webrtc_ice_transport_policy=os.getenv("WEBRTC_ICE_TRANSPORT_POLICY", "all").strip().lower(),
     )
