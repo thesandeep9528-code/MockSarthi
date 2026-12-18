@@ -1,0 +1,20 @@
+"""Minimal Streamlit frontend for MockSarthi (Phase 1)."""
+
+import os
+from pathlib import Path
+
+import streamlit as st
+from dotenv import load_dotenv
+
+from frontend.components.status_panel import render_status_panel
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
+
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+
+st.set_page_config(page_title="MockSarthi", page_icon="🎯", layout="centered")
+st.title("MockSarthi — Your AI Interview Companion")
+st.caption("Phase 1: Project Foundation (Backend & Database Connectivity)")
+
+render_status_panel(BACKEND_URL)

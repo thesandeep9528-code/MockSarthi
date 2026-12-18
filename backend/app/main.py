@@ -1,0 +1,68 @@
+"""FastAPI application entry point for MockSarthi."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.app.api.routes import health
+from backend.app.core.config import get_settings
+from backend.app.core.exceptions import DatabaseConnectionError, register_exception_handlers
+from backend.app.core.logging import configure_logging, get_logger
+from backend.app.database.init_db import init_db
+
+settings = get_settings()
+configure_logging(settings.log_level)
+logger = get_logger("main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Handle application startup and shutdown tasks."""
+    logger.info("Starting %s backend (%s)...", settings.app_name, settings.app_env)
+    try:
+        init_db()
+    except DatabaseConnectionError as exc:
+        logger.warning(
+            "Startup database initialization skipped: %s. "
+            "Health endpoint will report database as disconnected until PostgreSQL is available.",
+            exc.message,
+        )
+    yield
+    logger.info("Shutting down %s backend.", settings.app_name)
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    app = FastAPI(
+        title=f"{settings.app_name} API",
+        description="Backend API for MockSarthi — Your AI Interview Companion",
+        version="0.1.0",
+        debug=settings.debug,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    register_exception_handlers(app)
+    app.include_router(health.router)
+
+    @app.get("/", tags=["Root"])
+    def root() -> dict[str, str]:
+        return {
+            "app": settings.app_name,
+            "status": "running",
+            "health": "/health",
+        }
+
+    return app
+
+
+app = create_app()

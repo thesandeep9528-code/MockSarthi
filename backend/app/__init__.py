@@ -1,0 +1,1 @@
+"""MockSarthi backend application package."""
