@@ -64,6 +64,13 @@ class JDValidationError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class QuestionValidationError(MockSarthiError):
+    """Raised when a question generation configuration fails validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

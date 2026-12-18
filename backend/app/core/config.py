@@ -81,6 +81,13 @@ class Settings(BaseModel):
     weight_experience_alignment: float = Field(default=0.10)
     weight_education_qualifications: float = Field(default=0.10)
 
+    # Question Generation Settings (Phase 4)
+    min_question_count: int = Field(default=1)
+    max_question_count: int = Field(default=20)
+    min_interview_duration_minutes: int = Field(default=5)
+    max_interview_duration_minutes: int = Field(default=180)
+    question_duplicate_similarity_threshold: float = Field(default=0.86)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -150,5 +157,12 @@ def get_settings() -> Settings:
         ),
         jd_weak_similarity_threshold=float(
             os.getenv("JD_WEAK_SIMILARITY_THRESHOLD", "0.55")
+        ),
+        min_question_count=int(os.getenv("MIN_QUESTION_COUNT", "1")),
+        max_question_count=int(os.getenv("MAX_QUESTION_COUNT", "20")),
+        min_interview_duration_minutes=int(os.getenv("MIN_INTERVIEW_DURATION_MINUTES", "5")),
+        max_interview_duration_minutes=int(os.getenv("MAX_INTERVIEW_DURATION_MINUTES", "180")),
+        question_duplicate_similarity_threshold=float(
+            os.getenv("QUESTION_DUPLICATE_SIMILARITY_THRESHOLD", "0.86")
         ),
     )
