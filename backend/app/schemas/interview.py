@@ -5,6 +5,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from backend.app.schemas.adaptive import AdaptiveDecisionResponse
+from backend.app.schemas.evaluation import AnswerEvaluationResponse
 from backend.app.schemas.question import CandidateQuestionView
 
 SessionStatus = Literal["CREATED", "IN_PROGRESS", "PAUSED", "COMPLETED", "CANCELLED"]
@@ -137,5 +139,7 @@ class InterviewTurnResponse(BaseModel):
     active_question: Optional[CandidateQuestionView] = None
     progress: InterviewProgressResponse
     submitted_answer: Optional[InterviewAnswerResponse] = None
+    evaluation: Optional[AnswerEvaluationResponse] = None
+    adaptive_decision: Optional[AdaptiveDecisionResponse] = None
     llm_tokens_used: Optional[int] = None
     llm_latency_ms: Optional[float] = None

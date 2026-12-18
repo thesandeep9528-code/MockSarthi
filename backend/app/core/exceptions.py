@@ -85,6 +85,20 @@ class InterviewStateError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_409_CONFLICT)
 
 
+class EvaluationValidationError(MockSarthiError):
+    """Raised when an evaluation request or weight configuration is invalid."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
+class EvaluationStateError(MockSarthiError):
+    """Raised when a duplicate or invalid evaluation transition is attempted."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_409_CONFLICT)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

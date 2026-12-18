@@ -632,3 +632,130 @@ def get_question_set_by_id(
         raise MockSarthiError("Question set not found.", status_code=404)
 
     return _to_question_set_response(record, include_guidance=include_guidance)
+
+
+def generate_single_question_for_set(
+    db: Session,
+    settings: Settings,
+    question_set_id: str,
+    target_difficulty: str,
+    focus_category: Optional[str] = None,
+    existing_question_texts: Optional[list[str]] = None,
+    openai_client: Optional[OpenAI] = None,
+) -> GeneratedQuestionRecord:
+    """Reuse Phase 4 generation pipeline to append one question at target_difficulty to a set."""
+    qset = db.get(QuestionSetRecord, question_set_id)
+    if qset is None:
+        raise MockSarthiError("Question set not found.", status_code=404)
+
+    resume_record = db.get(ResumeRecord, qset.resume_id)
+    if resume_record is None or not resume_record.structured_profile:
+        raise QuestionValidationError("Associated resume profile is unavailable.")
+
+    jd_record = (
+        db.get(JobDescriptionAnalysisRecord, qset.jd_analysis_id)
+        if qset.jd_analysis_id
+        else None
+    )
+    candidate_profile = CandidateProfile.model_validate(resume_record.structured_profile)
+
+    req = QuestionGenerationRequest(
+        resume_id=qset.resume_id,
+        jd_analysis_id=qset.jd_analysis_id,
+        target_role=qset.target_role,
+        category=qset.category,  # type: ignore[arg-type]
+        difficulty=target_difficulty,  # type: ignore[arg-type]
+        question_count=1,
+        duration_minutes=max(5, min(30, qset.duration_minutes)),
+        session_id=qset.session_id,
+    )
+    candidate_context, jd_context, distribution_plan = build_generation_context(
+        candidate_profile=candidate_profile,
+        jd_record=jd_record,
+        request=req,
+    )
+    if focus_category:
+        distribution_plan["focus_topic_category"] = focus_category
+
+    avoid_texts = list(existing_question_texts or [])
+    if avoid_texts:
+        distribution_plan["avoid_duplicate_questions"] = avoid_texts[-10:]
+
+    system_prompt, user_prompt = build_question_generation_prompts(
+        category=qset.category,
+        difficulty=target_difficulty,
+        target_role=qset.target_role,
+        question_count=1,
+        duration_minutes=req.duration_minutes,
+        candidate_context=candidate_context,
+        jd_context=jd_context,
+        distribution_plan=distribution_plan,
+    )
+    llm_output, token_usage, latency_ms = _call_openai_for_questions(
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        category=qset.category,
+        settings=settings,
+        client=openai_client,
+    )
+    validated = validate_and_deduplicate_questions(
+        questions=llm_output.questions,
+        category=qset.category,
+        settings=settings,
+        openai_client=openai_client,
+    )
+    if not validated:
+        raise LLMServiceError(
+            "Phase 4 failed to produce a valid adaptive follow-on question.",
+            status_code=502,
+        )
+
+    candidate_q = validated[0]
+    for prev_text in avoid_texts:
+        if (
+            _normalize_question_text(candidate_q.question_text) == _normalize_question_text(prev_text)
+            or _token_jaccard(candidate_q.question_text, prev_text) >= 0.72
+        ):
+            raise LLMServiceError(
+                "Generated adaptive question duplicated an existing question in the session.",
+                status_code=502,
+            )
+
+    existing_max = max((q.order_index for q in qset.questions), default=0)
+    new_record = GeneratedQuestionRecord(
+        id=str(uuid.uuid4()),
+        question_set_id=qset.id,
+        order_index=existing_max + 1,
+        question_text=candidate_q.question_text.strip(),
+        category=qset.category,
+        subcategory=candidate_q.subcategory.strip(),
+        difficulty=target_difficulty,
+        question_type=candidate_q.question_type.strip(),
+        related_skill=candidate_q.related_skill or focus_category,
+        related_concept=candidate_q.related_concept,
+        source_context=candidate_q.source_context,
+        source_evidence=candidate_q.source_evidence,
+        estimated_time_minutes=candidate_q.estimated_time_minutes,
+        coding_spec=candidate_q.coding_spec.model_dump() if candidate_q.coding_spec else None,
+        interviewer_guidance=candidate_q.interviewer_guidance.model_dump(),
+    )
+    try:
+        db.add(new_record)
+        qset.total_tokens = (qset.total_tokens or 0) + (token_usage.get("total_tokens") or 0)
+        qset.latency_ms = round((qset.latency_ms or 0.0) + latency_ms, 2)
+        db.commit()
+        db.refresh(new_record)
+        logger.info(
+            "Generated adaptive %s question id=%s for set=%s (category=%s, tokens=%s, latency_ms=%.1f)",
+            target_difficulty,
+            new_record.id,
+            qset.id,
+            focus_category or qset.category,
+            token_usage.get("total_tokens"),
+            latency_ms,
+        )
+        return new_record
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error saving adaptive question: %s", exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to save generated adaptive question.") from exc

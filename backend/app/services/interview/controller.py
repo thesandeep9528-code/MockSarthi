@@ -24,6 +24,8 @@ from backend.app.models.interview import (
 )
 from backend.app.models.question import QuestionSetRecord
 from backend.app.models.resume import ResumeRecord
+from backend.app.schemas.adaptive import AdaptiveDecisionResponse
+from backend.app.schemas.evaluation import AnswerEvaluationResponse
 from backend.app.schemas.interview import (
     CreateInterviewSessionRequest,
     EndInterviewRequest,
@@ -36,6 +38,13 @@ from backend.app.schemas.interview import (
 )
 from backend.app.schemas.question import CandidateQuestionView
 from backend.app.schemas.resume import CandidateProfile
+from backend.app.services.adaptive_difficulty_service import (
+    evaluate_and_select_next_question,
+)
+from backend.app.services.evaluation.service import (
+    evaluate_submitted_answer,
+    get_evaluation_by_answer,
+)
 from backend.app.services.interview.conversation_manager import (
     append_message,
     build_bounded_llm_context,
@@ -372,9 +381,6 @@ def submit_candidate_answer(
     if active_question.id in answered_ids:
         raise InterviewStateError("An answer has already been submitted for this question.")
 
-    next_question = get_next_question(db, record)
-    turn_type = "question_transition" if next_question is not None else "closing"
-
     recent_messages = build_bounded_llm_context(
         db,
         session_id=record.id,
@@ -382,76 +388,221 @@ def submit_candidate_answer(
     )
     session_context = _build_session_context(db, record)
 
-    # Call OpenAI BEFORE committing DB changes so API failures do not corrupt session state.
-    llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
-        turn_type=turn_type,
-        session_context=session_context,
-        recent_messages=recent_messages,
-        settings=settings,
-        scheduled_question=next_question.question_text if next_question else None,
-        candidate_latest_answer=answer_text,
-        context_summary=record.context_summary,
-        openai_client=openai_client,
-    )
+    adaptive_decision: Optional[AdaptiveDecisionResponse] = None
+    evaluation_response: Optional[AnswerEvaluationResponse] = None
 
-    try:
-        answer_record = InterviewAnswerRecord(
-            id=str(uuid.uuid4()),
-            session_id=record.id,
-            question_id=active_question.id,
-            answer_content=answer_text,
-            submission_status="submitted",
-        )
-        db.add(answer_record)
-
-        append_message(
-            db,
-            session_id=record.id,
-            role="candidate",
-            content=answer_text,
-            question_id=active_question.id,
-        )
-        _record_event(
-            db,
-            session_id=record.id,
-            event_type="ANSWER_SUBMITTED",
-            question_id=active_question.id,
-            details={"input_source": request.input_source},
-        )
-
-        interviewer_msg = append_message(
-            db,
-            session_id=record.id,
-            role="interviewer",
-            content=llm_turn.interviewer_message,
-            question_id=next_question.id if next_question else None,
-        )
-
-        if tokens_used:
-            record.total_tokens += tokens_used
-
-        if next_question is not None:
-            record.current_question_position = next_question.order_index
+    if record.difficulty == "Adaptive":
+        # 1. Persist candidate answer first so Phase 6 evaluation can score it.
+        try:
+            answer_record = InterviewAnswerRecord(
+                id=str(uuid.uuid4()),
+                session_id=record.id,
+                question_id=active_question.id,
+                answer_content=answer_text,
+                submission_status="submitted",
+            )
+            db.add(answer_record)
+            append_message(
+                db,
+                session_id=record.id,
+                role="candidate",
+                content=answer_text,
+                question_id=active_question.id,
+            )
             _record_event(
                 db,
                 session_id=record.id,
-                event_type="QUESTION_ISSUED",
-                question_id=next_question.id,
-                details={"order_index": next_question.order_index},
+                event_type="ANSWER_SUBMITTED",
+                question_id=active_question.id,
+                details={"input_source": request.input_source},
             )
-        else:
-            record.status = "COMPLETED"
-            record.ended_at = datetime.now(timezone.utc)
-            _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
+            db.commit()
+            db.refresh(answer_record)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error saving answer for adaptive session=%s: %s", session_id, exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
 
-        db.commit()
-        db.refresh(record)
-        db.refresh(answer_record)
-        db.refresh(interviewer_msg)
-    except SQLAlchemyError as exc:
-        db.rollback()
-        logger.error("Database error submitting answer for session=%s: %s", session_id, exc.__class__.__name__)
-        raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
+        # 2. Evaluate the submitted answer (Phase 6).
+        if settings.evaluation_auto_on_submit:
+            try:
+                evaluation_response = evaluate_submitted_answer(
+                    db=db,
+                    answer_id=answer_record.id,
+                    settings=settings,
+                    session_id=record.id,
+                    openai_client=openai_client,
+                )
+            except MockSarthiError as exc:
+                logger.warning(
+                    "Answer evaluation failed for answer_id=%s (session preserved): %s",
+                    answer_record.id,
+                    exc.message,
+                )
+                try:
+                    evaluation_response = get_evaluation_by_answer(
+                        db=db,
+                        answer_id=answer_record.id,
+                        session_id=record.id,
+                    )
+                except MockSarthiError:
+                    evaluation_response = None
+
+        # 3. Run Phase 7 Adaptive Difficulty Engine to select/generate the next question.
+        next_question, adaptive_decision = evaluate_and_select_next_question(
+            db=db,
+            session_record=record,
+            last_question=active_question,
+            settings=settings,
+            openai_client=openai_client,
+        )
+        turn_type = "question_transition" if next_question is not None else "closing"
+
+        # 4. Generate interviewer utterance for the actual selected/adapted question.
+        llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+            turn_type=turn_type,
+            session_context=session_context,
+            recent_messages=recent_messages,
+            settings=settings,
+            scheduled_question=next_question.question_text if next_question else None,
+            candidate_latest_answer=answer_text,
+            context_summary=record.context_summary,
+            openai_client=openai_client,
+        )
+
+        try:
+            interviewer_msg = append_message(
+                db,
+                session_id=record.id,
+                role="interviewer",
+                content=llm_turn.interviewer_message,
+                question_id=next_question.id if next_question else None,
+            )
+            if tokens_used:
+                record.total_tokens += tokens_used
+
+            if next_question is not None:
+                record.current_question_position = next_question.order_index
+                _record_event(
+                    db,
+                    session_id=record.id,
+                    event_type="ADAPTIVE_QUESTION_ISSUED",
+                    question_id=next_question.id,
+                    details={
+                        "order_index": next_question.order_index,
+                        "difficulty": next_question.difficulty,
+                    },
+                )
+            else:
+                record.status = "COMPLETED"
+                record.ended_at = datetime.now(timezone.utc)
+                _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
+
+            db.commit()
+            db.refresh(record)
+            db.refresh(interviewer_msg)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error advancing adaptive session=%s: %s", session_id, exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to advance interview session in PostgreSQL.") from exc
+    else:
+        next_question = get_next_question(db, record)
+        turn_type = "question_transition" if next_question is not None else "closing"
+
+        # Call OpenAI BEFORE committing DB changes so API failures do not corrupt fixed-mode session state.
+        llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+            turn_type=turn_type,
+            session_context=session_context,
+            recent_messages=recent_messages,
+            settings=settings,
+            scheduled_question=next_question.question_text if next_question else None,
+            candidate_latest_answer=answer_text,
+            context_summary=record.context_summary,
+            openai_client=openai_client,
+        )
+
+        try:
+            answer_record = InterviewAnswerRecord(
+                id=str(uuid.uuid4()),
+                session_id=record.id,
+                question_id=active_question.id,
+                answer_content=answer_text,
+                submission_status="submitted",
+            )
+            db.add(answer_record)
+
+            append_message(
+                db,
+                session_id=record.id,
+                role="candidate",
+                content=answer_text,
+                question_id=active_question.id,
+            )
+            _record_event(
+                db,
+                session_id=record.id,
+                event_type="ANSWER_SUBMITTED",
+                question_id=active_question.id,
+                details={"input_source": request.input_source},
+            )
+
+            interviewer_msg = append_message(
+                db,
+                session_id=record.id,
+                role="interviewer",
+                content=llm_turn.interviewer_message,
+                question_id=next_question.id if next_question else None,
+            )
+
+            if tokens_used:
+                record.total_tokens += tokens_used
+
+            if next_question is not None:
+                record.current_question_position = next_question.order_index
+                _record_event(
+                    db,
+                    session_id=record.id,
+                    event_type="QUESTION_ISSUED",
+                    question_id=next_question.id,
+                    details={"order_index": next_question.order_index},
+                )
+            else:
+                record.status = "COMPLETED"
+                record.ended_at = datetime.now(timezone.utc)
+                _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
+
+            db.commit()
+            db.refresh(record)
+            db.refresh(answer_record)
+            db.refresh(interviewer_msg)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error submitting answer for session=%s: %s", session_id, exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
+
+        if settings.evaluation_auto_on_submit:
+            try:
+                evaluation_response = evaluate_submitted_answer(
+                    db=db,
+                    answer_id=answer_record.id,
+                    settings=settings,
+                    session_id=record.id,
+                    openai_client=openai_client,
+                )
+            except MockSarthiError as exc:
+                logger.warning(
+                    "Answer evaluation failed for answer_id=%s (session preserved): %s",
+                    answer_record.id,
+                    exc.message,
+                )
+                try:
+                    evaluation_response = get_evaluation_by_answer(
+                        db=db,
+                        answer_id=answer_record.id,
+                        session_id=record.id,
+                    )
+                except MockSarthiError:
+                    evaluation_response = None
 
     return InterviewTurnResponse(
         session=_to_session_response(record),
@@ -472,6 +623,8 @@ def submit_candidate_answer(
             submission_status=answer_record.submission_status,
             submitted_at=answer_record.submitted_at,
         ),
+        evaluation=evaluation_response,
+        adaptive_decision=adaptive_decision,
         llm_tokens_used=tokens_used,
         llm_latency_ms=latency_ms,
     )

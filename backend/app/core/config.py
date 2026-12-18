@@ -92,6 +92,21 @@ class Settings(BaseModel):
     interview_context_window_turns: int = Field(default=8)
     max_answer_chars: int = Field(default=8000)
 
+    # Answer Evaluation Engine Settings (Phase 6)
+    evaluation_model: Optional[str] = Field(default=None)
+    evaluation_temperature: float = Field(default=0.0)
+    evaluation_max_tokens: int = Field(default=2048)
+    evaluation_auto_on_submit: bool = Field(default=True)
+
+    # Adaptive Difficulty Engine Settings (Phase 7)
+    adaptive_increase_threshold: float = Field(default=85.0)
+    adaptive_decrease_threshold: float = Field(default=60.0)
+    adaptive_window_size: int = Field(default=5)
+    adaptive_min_evaluations: int = Field(default=2)
+    adaptive_min_confidence: str = Field(default="medium")
+    adaptive_initial_difficulty: str = Field(default="Medium")
+    adaptive_allow_dynamic_generation: bool = Field(default=True)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -171,4 +186,17 @@ def get_settings() -> Settings:
         ),
         interview_context_window_turns=int(os.getenv("INTERVIEW_CONTEXT_WINDOW_TURNS", "8")),
         max_answer_chars=int(os.getenv("MAX_ANSWER_CHARS", "8000")),
+        evaluation_model=os.getenv("EVALUATION_MODEL") or None,
+        evaluation_temperature=float(os.getenv("EVALUATION_TEMPERATURE", "0.0")),
+        evaluation_max_tokens=int(os.getenv("EVALUATION_MAX_TOKENS", "2048")),
+        evaluation_auto_on_submit=_parse_bool(os.getenv("EVALUATION_AUTO_ON_SUBMIT"), default=True),
+        adaptive_increase_threshold=float(os.getenv("ADAPTIVE_INCREASE_THRESHOLD", "85.0")),
+        adaptive_decrease_threshold=float(os.getenv("ADAPTIVE_DECREASE_THRESHOLD", "60.0")),
+        adaptive_window_size=int(os.getenv("ADAPTIVE_WINDOW_SIZE", "5")),
+        adaptive_min_evaluations=int(os.getenv("ADAPTIVE_MIN_EVALUATIONS", "2")),
+        adaptive_min_confidence=os.getenv("ADAPTIVE_MIN_CONFIDENCE", "medium").strip().lower(),
+        adaptive_initial_difficulty=os.getenv("ADAPTIVE_INITIAL_DIFFICULTY", "Medium").strip(),
+        adaptive_allow_dynamic_generation=_parse_bool(
+            os.getenv("ADAPTIVE_ALLOW_DYNAMIC_GENERATION"), default=True
+        ),
     )

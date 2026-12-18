@@ -1,5 +1,10 @@
 """SQLAlchemy ORM models package."""
 
+from backend.app.models.adaptive import (
+    AdaptiveDecisionRecord,
+    AdaptiveDifficultyStateRecord,
+)
+from backend.app.models.evaluation import AnswerEvaluationRecord
 from backend.app.models.interview import (
     InterviewAnswerRecord,
     InterviewMessageRecord,
@@ -19,4 +24,7 @@ __all__ = [
     "InterviewMessageRecord",
     "InterviewAnswerRecord",
     "InterviewSessionEventRecord",
+    "AnswerEvaluationRecord",
+    "AdaptiveDifficultyStateRecord",
+    "AdaptiveDecisionRecord",
 ]

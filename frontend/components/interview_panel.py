@@ -36,11 +36,93 @@ def _api_get(url: str, timeout: float = 10.0) -> tuple[bool, Any]:
         return False, str(exc)
 
 
+def _render_evaluation_card(eval_data: dict[str, Any], eval_base: str, session_id: str) -> None:
+    """Render concise, candidate-safe evaluation feedback (never exposes hidden criteria)."""
+    status = eval_data.get("evaluation_status")
+    answer_id = eval_data.get("answer_id")
+
+    if status == "failed":
+        st.error(f"Evaluation failed: {eval_data.get('error_message', 'Unknown error')}")
+        if answer_id and st.button("Retry Evaluation", key=f"retry_eval_{answer_id}"):
+            ok_retry, retry_res = _api_post(
+                f"{eval_base}/answers/{answer_id}/retry?session_id={session_id}"
+            )
+            if ok_retry:
+                st.rerun()
+            else:
+                st.error(str(retry_res))
+        return
+
+    if status != "completed":
+        st.info(f"Evaluation status: {status}")
+        return
+
+    st.markdown(
+        f"**Overall Score:** {eval_data.get('overall_score', 0):.1f} / 100 "
+        f"(Confidence: `{eval_data.get('evaluation_confidence', 'N/A')}`)"
+    )
+
+    dims = eval_data.get("dimension_scores") or {}
+    if dims:
+        st.write(
+            f"Technical Accuracy: **{dims.get('technical_accuracy', 0):.0f}** | "
+            f"Conceptual Understanding: **{dims.get('conceptual_understanding', 0):.0f}** | "
+            f"Reasoning: **{dims.get('problem_solving_and_reasoning', 0):.0f}** | "
+            f"Completeness: **{dims.get('completeness', 0):.0f}** | "
+            f"Clarity: **{dims.get('communication_clarity', 0):.0f}**"
+        )
+
+    fb = eval_data.get("feedback") or {}
+    if fb.get("summary"):
+        st.write(fb["summary"])
+    if fb.get("strengths"):
+        st.write("**Strengths:**")
+        for s in fb["strengths"]:
+            st.write(f"- {s}")
+    if fb.get("incorrect_statements"):
+        st.write("**Mistakes / Incorrect Statements:**")
+        for m in fb["incorrect_statements"]:
+            st.write(f"- {m}")
+    if fb.get("missing_concepts"):
+        st.write("**Missing Concepts:**")
+        for mc in fb["missing_concepts"]:
+            st.write(f"- {mc}")
+    if fb.get("improvement_suggestions"):
+        st.write("**Improvement Suggestions:**")
+        for imp in fb["improvement_suggestions"]:
+            st.write(f"- {imp}")
+
+    coding = fb.get("coding_details")
+    if coding:
+        st.write(
+            f"**Coding Review:** Logic: {coding.get('logic_correctness')} | "
+            f"Edge Cases: {coding.get('edge_case_handling')} | "
+            f"Time: `{coding.get('time_complexity')}` | Space: `{coding.get('space_complexity')}`"
+        )
+        if coding.get("corrected_or_improved_solution"):
+            st.code(coding["corrected_or_improved_solution"])
+
+    star = fb.get("behavioral_star")
+    if star:
+        st.write(
+            f"**STAR Check:** S: {star.get('situation') or 'Missing'} | "
+            f"T: {star.get('task') or 'Missing'} | "
+            f"A: {star.get('action') or 'Missing'} | "
+            f"R: {star.get('result') or 'Missing'}"
+        )
+
+    if fb.get("ideal_answer"):
+        with st.expander("View Ideal Answer"):
+            st.write(fb["ideal_answer"])
+
+
 def render_interview_panel(backend_url: str) -> None:
     """Render the Shared AI Interview Session interface."""
     st.divider()
-    st.subheader("AI Interview Session (Phase 5)")
+    st.subheader("AI Interview Session & Evaluation (Phase 5–6)")
     base = f"{backend_url.rstrip('/')}/api/v1/interviews"
+    eval_base = f"{backend_url.rstrip('/')}/api/v1/evaluations"
+    adaptive_base = f"{backend_url.rstrip('/')}/api/v1/adaptive"
 
     if "mocksarthi_session_id" not in st.session_state:
         st.session_state["mocksarthi_session_id"] = "streamlit-local-session"
@@ -107,6 +189,26 @@ def render_interview_panel(backend_url: str) -> None:
                 f"answered ({prog['completion_percentage']}%) | Duration: {prog['duration_minutes']} min"
             )
 
+            if sess.get("difficulty") == "Adaptive":
+                ok_ad, ad_status = _api_get(f"{adaptive_base}/sessions/{active_id}")
+                if ok_ad and isinstance(ad_status, dict) and ad_status.get("adaptive_enabled"):
+                    st.info(f"Adaptive Difficulty Mode — Current Level: **{ad_status.get('current_difficulty')}**")
+                    cat_states = ad_status.get("category_states") or []
+                    if cat_states:
+                        summary_parts = [
+                            f"{cs['category']}: **{cs['current_difficulty']}** "
+                            f"(avg {cs['last_average_score']:.1f})"
+                            if cs.get("last_average_score") is not None
+                            else f"{cs['category']}: **{cs['current_difficulty']}**"
+                            for cs in cat_states
+                        ]
+                        st.caption("Category Levels: " + " | ".join(summary_parts))
+                ok_dh, ad_hist = _api_get(f"{adaptive_base}/sessions/{active_id}/history")
+                if ok_dh and isinstance(ad_hist, list) and ad_hist:
+                    latest_dec = ad_hist[-1]
+                    if latest_dec.get("difficulty_changed"):
+                        st.caption(f"Update: {latest_dec['decision_reason']}")
+
             col1, col2, col3 = st.columns(3)
             with col1:
                 if sess["status"] == "IN_PROGRESS" and st.button("Pause Interview"):
@@ -165,3 +267,14 @@ def render_interview_panel(backend_url: str) -> None:
                 for msg in history:
                     speaker = "Interviewer" if msg["role"] == "interviewer" else "Candidate"
                     st.write(f"**Turn {msg['turn_number']} ({speaker}):** {msg['content']}")
+
+            ok_evals, evals = _api_get(f"{eval_base}/sessions/{active_id}")
+            if ok_evals and isinstance(evals, list) and evals:
+                st.markdown("#### Answer Evaluations")
+                for idx, ev in enumerate(evals, start=1):
+                    with st.expander(
+                        f"Evaluation #{idx} — Status: {ev.get('evaluation_status')} "
+                        f"| Score: {ev.get('overall_score') if ev.get('overall_score') is not None else 'N/A'}",
+                        expanded=(idx == 1),
+                    ):
+                        _render_evaluation_card(ev, eval_base, active_id)
