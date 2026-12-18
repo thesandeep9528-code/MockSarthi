@@ -5,6 +5,7 @@ from backend.app.models.adaptive import (
     AdaptiveDifficultyStateRecord,
 )
 from backend.app.models.evaluation import AnswerEvaluationRecord
+from backend.app.models.followup import FollowUpAnswerRecord, FollowUpQuestionRecord
 from backend.app.models.interview import (
     InterviewAnswerRecord,
     InterviewMessageRecord,
@@ -27,4 +28,6 @@ __all__ = [
     "AnswerEvaluationRecord",
     "AdaptiveDifficultyStateRecord",
     "AdaptiveDecisionRecord",
+    "FollowUpQuestionRecord",
+    "FollowUpAnswerRecord",
 ]

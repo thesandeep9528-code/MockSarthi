@@ -107,6 +107,16 @@ class Settings(BaseModel):
     adaptive_initial_difficulty: str = Field(default="Medium")
     adaptive_allow_dynamic_generation: bool = Field(default=True)
 
+    # Contextual Follow-up Engine Settings (Phase 8)
+    followup_auto_enabled: bool = Field(default=True)
+    max_followups_per_question: int = Field(default=2)
+    max_followups_per_session: int = Field(default=5)
+    max_followup_depth: int = Field(default=2)
+    min_remaining_minutes_for_followup: int = Field(default=2)
+    followup_duplicate_similarity_threshold: float = Field(default=0.84)
+    followup_temperature: float = Field(default=0.2)
+    followup_max_tokens: int = Field(default=1024)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -199,4 +209,16 @@ def get_settings() -> Settings:
         adaptive_allow_dynamic_generation=_parse_bool(
             os.getenv("ADAPTIVE_ALLOW_DYNAMIC_GENERATION"), default=True
         ),
+        followup_auto_enabled=_parse_bool(os.getenv("FOLLOWUP_AUTO_ENABLED"), default=True),
+        max_followups_per_question=int(os.getenv("MAX_FOLLOWUPS_PER_QUESTION", "2")),
+        max_followups_per_session=int(os.getenv("MAX_FOLLOWUPS_PER_SESSION", "5")),
+        max_followup_depth=int(os.getenv("MAX_FOLLOWUP_DEPTH", "2")),
+        min_remaining_minutes_for_followup=int(
+            os.getenv("MIN_REMAINING_MINUTES_FOR_FOLLOWUP", "2")
+        ),
+        followup_duplicate_similarity_threshold=float(
+            os.getenv("FOLLOWUP_DUPLICATE_SIMILARITY_THRESHOLD", "0.84")
+        ),
+        followup_temperature=float(os.getenv("FOLLOWUP_TEMPERATURE", "0.2")),
+        followup_max_tokens=int(os.getenv("FOLLOWUP_MAX_TOKENS", "1024")),
     )

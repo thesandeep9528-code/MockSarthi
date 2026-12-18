@@ -108,7 +108,11 @@ def test_live_interview_lifecycle_isolation_and_failure_safety(client: TestClien
         # 1. Create Session A (text) and Session B (voice metadata) for isolation check
         s_a = client.post(
             "/api/v1/interviews/sessions",
-            json={"question_set_id": qset["id"], "communication_mode": "text"},
+            json={
+                "question_set_id": qset["id"],
+                "communication_mode": "text",
+                "enable_followups": False,
+            },
         )
         assert s_a.status_code == 201, s_a.text
         sess_a = s_a.json()

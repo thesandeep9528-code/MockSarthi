@@ -99,6 +99,13 @@ class EvaluationStateError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_409_CONFLICT)
 
 
+class FollowUpValidationError(MockSarthiError):
+    """Raised when a follow-up request or constraint fails validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

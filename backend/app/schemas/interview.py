@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.schemas.adaptive import AdaptiveDecisionResponse
 from backend.app.schemas.evaluation import AnswerEvaluationResponse
+from backend.app.schemas.followup import FollowUpCandidateView
 from backend.app.schemas.question import CandidateQuestionView
 
 SessionStatus = Literal["CREATED", "IN_PROGRESS", "PAUSED", "COMPLETED", "CANCELLED"]
@@ -25,6 +26,10 @@ class CreateInterviewSessionRequest(BaseModel):
     candidate_session_id: Optional[str] = Field(
         default=None,
         description="Optional client/candidate identifier.",
+    )
+    enable_followups: bool = Field(
+        default=True,
+        description="Whether contextual follow-up questions are enabled for this session.",
     )
 
 
@@ -141,5 +146,6 @@ class InterviewTurnResponse(BaseModel):
     submitted_answer: Optional[InterviewAnswerResponse] = None
     evaluation: Optional[AnswerEvaluationResponse] = None
     adaptive_decision: Optional[AdaptiveDecisionResponse] = None
+    followup_question: Optional[FollowUpCandidateView] = None
     llm_tokens_used: Optional[int] = None
     llm_latency_ms: Optional[float] = None

@@ -17,15 +17,17 @@ from backend.app.core.exceptions import (
     MockSarthiError,
 )
 from backend.app.core.logging import get_logger
+from backend.app.models.followup import FollowUpAnswerRecord, FollowUpQuestionRecord
 from backend.app.models.interview import (
     InterviewAnswerRecord,
     InterviewSessionEventRecord,
     InterviewSessionRecord,
 )
-from backend.app.models.question import QuestionSetRecord
+from backend.app.models.question import GeneratedQuestionRecord, QuestionSetRecord
 from backend.app.models.resume import ResumeRecord
 from backend.app.schemas.adaptive import AdaptiveDecisionResponse
 from backend.app.schemas.evaluation import AnswerEvaluationResponse
+from backend.app.schemas.followup import FollowUpCandidateView
 from backend.app.schemas.interview import (
     CreateInterviewSessionRequest,
     EndInterviewRequest,
@@ -44,6 +46,11 @@ from backend.app.services.adaptive_difficulty_service import (
 from backend.app.services.evaluation.service import (
     evaluate_submitted_answer,
     get_evaluation_by_answer,
+)
+from backend.app.services.followup_generation_service import (
+    decide_and_generate_followup,
+    get_active_issued_followup,
+    to_followup_candidate_view,
 )
 from backend.app.services.interview.conversation_manager import (
     append_message,
@@ -210,6 +217,7 @@ def create_interview_session(
                 "question_set_id": qset.id,
                 "communication_mode": request.communication_mode,
                 "total_questions": len(ordered_questions),
+                "enable_followups": request.enable_followups,
             },
         )
         db.commit()
@@ -256,6 +264,49 @@ def get_interview_progress(db: Session, session_id: str) -> InterviewProgressRes
     return _compute_progress(db, record)
 
 
+def _are_followups_enabled(
+    db: Session,
+    session_id: str,
+    settings: Settings,
+) -> bool:
+    if not settings.followup_auto_enabled:
+        return False
+    stmt = (
+        select(InterviewSessionEventRecord)
+        .where(
+            InterviewSessionEventRecord.session_id == session_id,
+            InterviewSessionEventRecord.event_type == "INTERVIEW_CREATED",
+        )
+        .limit(1)
+    )
+    ev = db.execute(stmt).scalar_one_or_none()
+    if ev and ev.details and "enable_followups" in ev.details:
+        return bool(ev.details["enable_followups"])
+    return True
+
+
+def _followup_to_candidate_view(
+    db: Session,
+    followup: FollowUpQuestionRecord,
+) -> CandidateQuestionView:
+    parent = db.get(GeneratedQuestionRecord, followup.parent_question_id)
+    return CandidateQuestionView(
+        id=followup.id,
+        order_index=parent.order_index if parent else 1,
+        question_text=followup.question_text,
+        category=parent.category if parent else "Technical",
+        subcategory=followup.target_concept,
+        difficulty=followup.difficulty,
+        question_type=f"Follow-Up ({followup.followup_type})",
+        related_skill=followup.target_concept,
+        related_concept=followup.target_concept,
+        source_context="resume",
+        source_evidence=followup.context_evidence,
+        estimated_time_minutes=followup.estimated_time_minutes,
+        coding_spec=None,
+    )
+
+
 def get_current_question(db: Session, session_id: str) -> CandidateQuestionView:
     """Return the currently active question for an IN_PROGRESS or PAUSED session."""
     record = _get_session_or_404(db, session_id)
@@ -263,6 +314,10 @@ def get_current_question(db: Session, session_id: str) -> CandidateQuestionView:
         raise InterviewStateError("Interview has not started yet. Start the interview first.")
     if record.status in {"COMPLETED", "CANCELLED"}:
         raise InterviewStateError(f"Interview is already {record.status}; no active question.")
+
+    active_followup = get_active_issued_followup(db, record.id)
+    if active_followup is not None:
+        return _followup_to_candidate_view(db, active_followup)
 
     active = get_active_question(db, record)
     if active is None:
@@ -368,6 +423,189 @@ def submit_candidate_answer(
             f"Answer exceeds maximum length of {settings.max_answer_chars} characters."
         )
 
+    active_followup = get_active_issued_followup(db, record.id)
+    recent_messages = build_bounded_llm_context(
+        db,
+        session_id=record.id,
+        window_turns=settings.interview_context_window_turns,
+    )
+    session_context = _build_session_context(db, record)
+    followups_enabled = _are_followups_enabled(db, record.id, settings)
+
+    # Branch A: Candidate is answering an active follow-up question.
+    if active_followup is not None:
+        if request.question_id != active_followup.id:
+            raise InterviewValidationError(
+                "Submitted question_id does not match the currently active follow-up question."
+            )
+
+        parent_question = db.get(GeneratedQuestionRecord, active_followup.parent_question_id)
+        try:
+            f_answer = FollowUpAnswerRecord(
+                id=str(uuid.uuid4()),
+                session_id=record.id,
+                followup_id=active_followup.id,
+                parent_question_id=active_followup.parent_question_id,
+                answer_content=answer_text,
+                submission_status="submitted",
+            )
+            db.add(f_answer)
+            active_followup.generation_status = "answered"
+            append_message(
+                db,
+                session_id=record.id,
+                role="candidate",
+                content=answer_text,
+                question_id=active_followup.parent_question_id,
+            )
+            _record_event(
+                db,
+                session_id=record.id,
+                event_type="FOLLOWUP_ANSWER_SUBMITTED",
+                question_id=active_followup.parent_question_id,
+                details={"followup_id": active_followup.id, "input_source": request.input_source},
+            )
+            db.commit()
+            db.refresh(f_answer)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error saving follow-up answer: %s", exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to save follow-up answer to PostgreSQL.") from exc
+
+        followup_view: Optional[FollowUpCandidateView] = None
+        next_followup_rec: Optional[FollowUpQuestionRecord] = None
+        if followups_enabled and parent_question is not None:
+            try:
+                f_res = decide_and_generate_followup(
+                    db=db,
+                    session_record=record,
+                    original_question=parent_question,
+                    answer_text=answer_text,
+                    settings=settings,
+                    related_answer_id=active_followup.related_answer_id,
+                    parent_followup=active_followup,
+                    persist_if_generated=True,
+                    openai_client=openai_client,
+                )
+                if f_res.should_generate_followup and f_res.followup_id:
+                    next_followup_rec = db.get(FollowUpQuestionRecord, f_res.followup_id)
+                    if next_followup_rec is not None:
+                        followup_view = to_followup_candidate_view(next_followup_rec)
+            except MockSarthiError as exc:
+                logger.warning("Follow-up chain check failed safely (%s); advancing.", exc.message)
+
+        next_orig_question: Optional[GeneratedQuestionRecord] = None
+        adaptive_decision: Optional[AdaptiveDecisionResponse] = None
+        if next_followup_rec is None:
+            if record.difficulty == "Adaptive" and parent_question is not None:
+                next_orig_question, adaptive_decision = evaluate_and_select_next_question(
+                    db=db,
+                    session_record=record,
+                    last_question=parent_question,
+                    settings=settings,
+                    openai_client=openai_client,
+                )
+            else:
+                next_orig_question = get_next_question(db, record)
+
+        scheduled_text = (
+            next_followup_rec.question_text
+            if next_followup_rec is not None
+            else (next_orig_question.question_text if next_orig_question is not None else None)
+        )
+        turn_type = "question_transition" if scheduled_text is not None else "closing"
+
+        llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+            turn_type=turn_type,
+            session_context=session_context,
+            recent_messages=recent_messages,
+            settings=settings,
+            scheduled_question=scheduled_text,
+            candidate_latest_answer=answer_text,
+            context_summary=record.context_summary,
+            openai_client=openai_client,
+        )
+
+        try:
+            interviewer_msg = append_message(
+                db,
+                session_id=record.id,
+                role="interviewer",
+                content=llm_turn.interviewer_message,
+                question_id=(
+                    next_followup_rec.parent_question_id
+                    if next_followup_rec is not None
+                    else (next_orig_question.id if next_orig_question else None)
+                ),
+            )
+            if tokens_used:
+                record.total_tokens += tokens_used
+
+            if next_followup_rec is not None:
+                _record_event(
+                    db,
+                    session_id=record.id,
+                    event_type="FOLLOWUP_ISSUED",
+                    question_id=next_followup_rec.parent_question_id,
+                    details={"followup_id": next_followup_rec.id, "depth": next_followup_rec.followup_depth},
+                )
+            elif next_orig_question is not None:
+                record.current_question_position = next_orig_question.order_index
+                _record_event(
+                    db,
+                    session_id=record.id,
+                    event_type="QUESTION_ISSUED",
+                    question_id=next_orig_question.id,
+                    details={"order_index": next_orig_question.order_index},
+                )
+            else:
+                record.status = "COMPLETED"
+                record.ended_at = datetime.now(timezone.utc)
+                _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
+
+            db.commit()
+            db.refresh(record)
+            db.refresh(interviewer_msg)
+        except SQLAlchemyError as exc:
+            db.rollback()
+            logger.error("Database error advancing after follow-up: %s", exc.__class__.__name__)
+            raise DatabaseConnectionError("Failed to advance interview after follow-up.") from exc
+
+        active_q_view = (
+            _followup_to_candidate_view(db, next_followup_rec)
+            if next_followup_rec is not None
+            else (to_candidate_question_view(next_orig_question) if next_orig_question else None)
+        )
+        return InterviewTurnResponse(
+            session=_to_session_response(record),
+            interviewer_utterance=InterviewerUtterance(
+                text=llm_turn.interviewer_message,
+                utterance_type="question_transition" if scheduled_text else "closing",
+                question_id=(
+                    next_followup_rec.id
+                    if next_followup_rec is not None
+                    else (next_orig_question.id if next_orig_question else None)
+                ),
+                turn_number=interviewer_msg.turn_number,
+                communication_mode=record.communication_mode,  # type: ignore[arg-type]
+            ),
+            active_question=active_q_view,
+            progress=_compute_progress(db, record),
+            submitted_answer=InterviewAnswerResponse(
+                id=f_answer.id,
+                session_id=f_answer.session_id,
+                question_id=f_answer.followup_id,
+                answer_content=f_answer.answer_content,
+                submission_status=f_answer.submission_status,
+                submitted_at=f_answer.submitted_at,
+            ),
+            adaptive_decision=adaptive_decision,
+            followup_question=followup_view,
+            llm_tokens_used=tokens_used,
+            llm_latency_ms=latency_ms,
+        )
+
+    # Branch B: Candidate is answering an original Phase 4 question.
     active_question = get_active_question(db, record)
     if active_question is None:
         raise InterviewStateError("No active question is currently issued.")
@@ -381,18 +619,12 @@ def submit_candidate_answer(
     if active_question.id in answered_ids:
         raise InterviewStateError("An answer has already been submitted for this question.")
 
-    recent_messages = build_bounded_llm_context(
-        db,
-        session_id=record.id,
-        window_turns=settings.interview_context_window_turns,
-    )
-    session_context = _build_session_context(db, record)
-
     adaptive_decision: Optional[AdaptiveDecisionResponse] = None
     evaluation_response: Optional[AnswerEvaluationResponse] = None
+    followup_view: Optional[FollowUpCandidateView] = None
 
-    if record.difficulty == "Adaptive":
-        # 1. Persist candidate answer first so Phase 6 evaluation can score it.
+    if record.difficulty == "Adaptive" or followups_enabled:
+        # Persist candidate answer first so Phase 6 evaluation, Phase 7 adaptive, and Phase 8 follow-up can inspect it.
         try:
             answer_record = InterviewAnswerRecord(
                 id=str(uuid.uuid4()),
@@ -420,10 +652,10 @@ def submit_candidate_answer(
             db.refresh(answer_record)
         except SQLAlchemyError as exc:
             db.rollback()
-            logger.error("Database error saving answer for adaptive session=%s: %s", session_id, exc.__class__.__name__)
+            logger.error("Database error saving answer for session=%s: %s", session_id, exc.__class__.__name__)
             raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
 
-        # 2. Evaluate the submitted answer (Phase 6).
+        # Phase 6: Evaluation
         if settings.evaluation_auto_on_submit:
             try:
                 evaluation_response = evaluate_submitted_answer(
@@ -448,23 +680,61 @@ def submit_candidate_answer(
                 except MockSarthiError:
                     evaluation_response = None
 
-        # 3. Run Phase 7 Adaptive Difficulty Engine to select/generate the next question.
-        next_question, adaptive_decision = evaluate_and_select_next_question(
-            db=db,
-            session_record=record,
-            last_question=active_question,
-            settings=settings,
-            openai_client=openai_client,
-        )
-        turn_type = "question_transition" if next_question is not None else "closing"
+        # Phase 7: Adaptive Difficulty (only when Adaptive)
+        adapted_question: Optional[GeneratedQuestionRecord] = None
+        if record.difficulty == "Adaptive":
+            adapted_question, adaptive_decision = evaluate_and_select_next_question(
+                db=db,
+                session_record=record,
+                last_question=active_question,
+                settings=settings,
+                openai_client=openai_client,
+            )
 
-        # 4. Generate interviewer utterance for the actual selected/adapted question.
+        # Phase 8: Contextual Follow-Up Decision
+        issued_followup: Optional[FollowUpQuestionRecord] = None
+        if followups_enabled:
+            try:
+                f_res = decide_and_generate_followup(
+                    db=db,
+                    session_record=record,
+                    original_question=active_question,
+                    answer_text=answer_text,
+                    settings=settings,
+                    related_answer_id=answer_record.id,
+                    persist_if_generated=True,
+                    openai_client=openai_client,
+                )
+                if f_res.should_generate_followup and f_res.followup_id:
+                    issued_followup = db.get(FollowUpQuestionRecord, f_res.followup_id)
+                    if issued_followup is not None:
+                        followup_view = to_followup_candidate_view(issued_followup)
+            except MockSarthiError as exc:
+                logger.warning(
+                    "Follow-up generation failed for session=%s (%s); continuing safely to next question.",
+                    record.id,
+                    exc.message,
+                )
+
+        next_question: Optional[GeneratedQuestionRecord] = None
+        if issued_followup is None:
+            next_question = (
+                adapted_question if record.difficulty == "Adaptive" else get_next_question(db, record)
+            )
+
+        scheduled_text = (
+            issued_followup.question_text
+            if issued_followup is not None
+            else (next_question.question_text if next_question is not None else None)
+        )
+        turn_type = "question_transition" if scheduled_text is not None else "closing"
+
         llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
             turn_type=turn_type,
             session_context=session_context,
             recent_messages=recent_messages,
             settings=settings,
-            scheduled_question=next_question.question_text if next_question else None,
+            scheduled_question=scheduled_text,
             candidate_latest_answer=answer_text,
             context_summary=record.context_summary,
             openai_client=openai_client,
@@ -476,22 +746,31 @@ def submit_candidate_answer(
                 session_id=record.id,
                 role="interviewer",
                 content=llm_turn.interviewer_message,
-                question_id=next_question.id if next_question else None,
+                question_id=(
+                    issued_followup.parent_question_id
+                    if issued_followup is not None
+                    else (next_question.id if next_question else None)
+                ),
             )
             if tokens_used:
                 record.total_tokens += tokens_used
 
-            if next_question is not None:
+            if issued_followup is not None:
+                _record_event(
+                    db,
+                    session_id=record.id,
+                    event_type="FOLLOWUP_ISSUED",
+                    question_id=active_question.id,
+                    details={"followup_id": issued_followup.id, "depth": issued_followup.followup_depth},
+                )
+            elif next_question is not None:
                 record.current_question_position = next_question.order_index
                 _record_event(
                     db,
                     session_id=record.id,
-                    event_type="ADAPTIVE_QUESTION_ISSUED",
+                    event_type="ADAPTIVE_QUESTION_ISSUED" if record.difficulty == "Adaptive" else "QUESTION_ISSUED",
                     question_id=next_question.id,
-                    details={
-                        "order_index": next_question.order_index,
-                        "difficulty": next_question.difficulty,
-                    },
+                    details={"order_index": next_question.order_index, "difficulty": next_question.difficulty},
                 )
             else:
                 record.status = "COMPLETED"
@@ -503,106 +782,140 @@ def submit_candidate_answer(
             db.refresh(interviewer_msg)
         except SQLAlchemyError as exc:
             db.rollback()
-            logger.error("Database error advancing adaptive session=%s: %s", session_id, exc.__class__.__name__)
+            logger.error("Database error advancing session=%s: %s", session_id, exc.__class__.__name__)
             raise DatabaseConnectionError("Failed to advance interview session in PostgreSQL.") from exc
-    else:
-        next_question = get_next_question(db, record)
-        turn_type = "question_transition" if next_question is not None else "closing"
 
-        # Call OpenAI BEFORE committing DB changes so API failures do not corrupt fixed-mode session state.
-        llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
-            turn_type=turn_type,
-            session_context=session_context,
-            recent_messages=recent_messages,
-            settings=settings,
-            scheduled_question=next_question.question_text if next_question else None,
-            candidate_latest_answer=answer_text,
-            context_summary=record.context_summary,
-            openai_client=openai_client,
+        active_q_view = (
+            _followup_to_candidate_view(db, issued_followup)
+            if issued_followup is not None
+            else (to_candidate_question_view(next_question) if next_question else None)
+        )
+        return InterviewTurnResponse(
+            session=_to_session_response(record),
+            interviewer_utterance=InterviewerUtterance(
+                text=llm_turn.interviewer_message,
+                utterance_type="question_transition" if scheduled_text else "closing",
+                question_id=(
+                    issued_followup.id
+                    if issued_followup is not None
+                    else (next_question.id if next_question else None)
+                ),
+                turn_number=interviewer_msg.turn_number,
+                communication_mode=record.communication_mode,  # type: ignore[arg-type]
+            ),
+            active_question=active_q_view,
+            progress=_compute_progress(db, record),
+            submitted_answer=InterviewAnswerResponse(
+                id=answer_record.id,
+                session_id=answer_record.session_id,
+                question_id=answer_record.question_id,
+                answer_content=answer_record.answer_content,
+                submission_status=answer_record.submission_status,
+                submitted_at=answer_record.submitted_at,
+            ),
+            evaluation=evaluation_response,
+            adaptive_decision=adaptive_decision,
+            followup_question=followup_view,
+            llm_tokens_used=tokens_used,
+            llm_latency_ms=latency_ms,
         )
 
-        try:
-            answer_record = InterviewAnswerRecord(
-                id=str(uuid.uuid4()),
-                session_id=record.id,
-                question_id=active_question.id,
-                answer_content=answer_text,
-                submission_status="submitted",
-            )
-            db.add(answer_record)
+    # Fixed difficulty + followups disabled (preserves exact Phase 5 transactional safety)
+    next_question = get_next_question(db, record)
+    turn_type = "question_transition" if next_question is not None else "closing"
+    llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+        turn_type=turn_type,
+        session_context=session_context,
+        recent_messages=recent_messages,
+        settings=settings,
+        scheduled_question=next_question.question_text if next_question else None,
+        candidate_latest_answer=answer_text,
+        context_summary=record.context_summary,
+        openai_client=openai_client,
+    )
 
-            append_message(
-                db,
-                session_id=record.id,
-                role="candidate",
-                content=answer_text,
-                question_id=active_question.id,
-            )
+    try:
+        answer_record = InterviewAnswerRecord(
+            id=str(uuid.uuid4()),
+            session_id=record.id,
+            question_id=active_question.id,
+            answer_content=answer_text,
+            submission_status="submitted",
+        )
+        db.add(answer_record)
+
+        append_message(
+            db,
+            session_id=record.id,
+            role="candidate",
+            content=answer_text,
+            question_id=active_question.id,
+        )
+        _record_event(
+            db,
+            session_id=record.id,
+            event_type="ANSWER_SUBMITTED",
+            question_id=active_question.id,
+            details={"input_source": request.input_source},
+        )
+
+        interviewer_msg = append_message(
+            db,
+            session_id=record.id,
+            role="interviewer",
+            content=llm_turn.interviewer_message,
+            question_id=next_question.id if next_question else None,
+        )
+
+        if tokens_used:
+            record.total_tokens += tokens_used
+
+        if next_question is not None:
+            record.current_question_position = next_question.order_index
             _record_event(
                 db,
                 session_id=record.id,
-                event_type="ANSWER_SUBMITTED",
-                question_id=active_question.id,
-                details={"input_source": request.input_source},
+                event_type="QUESTION_ISSUED",
+                question_id=next_question.id,
+                details={"order_index": next_question.order_index},
             )
+        else:
+            record.status = "COMPLETED"
+            record.ended_at = datetime.now(timezone.utc)
+            _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
 
-            interviewer_msg = append_message(
-                db,
+        db.commit()
+        db.refresh(record)
+        db.refresh(answer_record)
+        db.refresh(interviewer_msg)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error submitting answer for session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
+
+    if settings.evaluation_auto_on_submit:
+        try:
+            evaluation_response = evaluate_submitted_answer(
+                db=db,
+                answer_id=answer_record.id,
+                settings=settings,
                 session_id=record.id,
-                role="interviewer",
-                content=llm_turn.interviewer_message,
-                question_id=next_question.id if next_question else None,
+                openai_client=openai_client,
             )
-
-            if tokens_used:
-                record.total_tokens += tokens_used
-
-            if next_question is not None:
-                record.current_question_position = next_question.order_index
-                _record_event(
-                    db,
-                    session_id=record.id,
-                    event_type="QUESTION_ISSUED",
-                    question_id=next_question.id,
-                    details={"order_index": next_question.order_index},
-                )
-            else:
-                record.status = "COMPLETED"
-                record.ended_at = datetime.now(timezone.utc)
-                _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
-
-            db.commit()
-            db.refresh(record)
-            db.refresh(answer_record)
-            db.refresh(interviewer_msg)
-        except SQLAlchemyError as exc:
-            db.rollback()
-            logger.error("Database error submitting answer for session=%s: %s", session_id, exc.__class__.__name__)
-            raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
-
-        if settings.evaluation_auto_on_submit:
+        except MockSarthiError as exc:
+            logger.warning(
+                "Answer evaluation failed for answer_id=%s (session preserved): %s",
+                answer_record.id,
+                exc.message,
+            )
             try:
-                evaluation_response = evaluate_submitted_answer(
+                evaluation_response = get_evaluation_by_answer(
                     db=db,
                     answer_id=answer_record.id,
-                    settings=settings,
                     session_id=record.id,
-                    openai_client=openai_client,
                 )
-            except MockSarthiError as exc:
-                logger.warning(
-                    "Answer evaluation failed for answer_id=%s (session preserved): %s",
-                    answer_record.id,
-                    exc.message,
-                )
-                try:
-                    evaluation_response = get_evaluation_by_answer(
-                        db=db,
-                        answer_id=answer_record.id,
-                        session_id=record.id,
-                    )
-                except MockSarthiError:
-                    evaluation_response = None
+            except MockSarthiError:
+                evaluation_response = None
 
     return InterviewTurnResponse(
         session=_to_session_response(record),

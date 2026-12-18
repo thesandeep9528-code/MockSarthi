@@ -234,10 +234,17 @@ def render_interview_panel(backend_url: str) -> None:
             if sess["status"] == "IN_PROGRESS":
                 ok_q, active_q = _api_get(f"{base}/sessions/{active_id}/current-question")
                 if ok_q and isinstance(active_q, dict):
-                    st.markdown(
-                        f"**Active Question {active_q['order_index']} "
-                        f"({active_q['category']} / {active_q['subcategory']}):**"
-                    )
+                    q_type = active_q.get("question_type", "")
+                    if q_type.startswith("Follow-Up"):
+                        st.markdown(
+                            f"**Follow-Up Question (on Q{active_q['order_index']} — "
+                            f"{active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']}):**"
+                        )
+                    else:
+                        st.markdown(
+                            f"**Active Question {active_q['order_index']} "
+                            f"({active_q['category']} / {active_q['subcategory']} | {active_q['difficulty']}):**"
+                        )
                     st.write(active_q["question_text"])
 
                     answer_text = st.text_area(
