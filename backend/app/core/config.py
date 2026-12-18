@@ -88,6 +88,10 @@ class Settings(BaseModel):
     max_interview_duration_minutes: int = Field(default=180)
     question_duplicate_similarity_threshold: float = Field(default=0.86)
 
+    # Shared AI Interview Engine Settings (Phase 5)
+    interview_context_window_turns: int = Field(default=8)
+    max_answer_chars: int = Field(default=8000)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -165,4 +169,6 @@ def get_settings() -> Settings:
         question_duplicate_similarity_threshold=float(
             os.getenv("QUESTION_DUPLICATE_SIMILARITY_THRESHOLD", "0.86")
         ),
+        interview_context_window_turns=int(os.getenv("INTERVIEW_CONTEXT_WINDOW_TURNS", "8")),
+        max_answer_chars=int(os.getenv("MAX_ANSWER_CHARS", "8000")),
     )

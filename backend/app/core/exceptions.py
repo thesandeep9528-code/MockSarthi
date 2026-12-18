@@ -71,6 +71,20 @@ class QuestionValidationError(MockSarthiError):
         super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
 
 
+class InterviewValidationError(MockSarthiError):
+    """Raised when an interview session input or answer fails validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
+class InterviewStateError(MockSarthiError):
+    """Raised when an invalid interview session state transition is attempted."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_409_CONFLICT)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

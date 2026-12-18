@@ -1,0 +1,554 @@
+"""Central Shared Interview Controller: transport-independent session & turn orchestration."""
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from openai import OpenAI
+from sqlalchemy import desc, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from backend.app.core.config import Settings
+from backend.app.core.exceptions import (
+    DatabaseConnectionError,
+    InterviewStateError,
+    InterviewValidationError,
+    MockSarthiError,
+)
+from backend.app.core.logging import get_logger
+from backend.app.models.interview import (
+    InterviewAnswerRecord,
+    InterviewSessionEventRecord,
+    InterviewSessionRecord,
+)
+from backend.app.models.question import QuestionSetRecord
+from backend.app.models.resume import ResumeRecord
+from backend.app.schemas.interview import (
+    CreateInterviewSessionRequest,
+    EndInterviewRequest,
+    InterviewAnswerResponse,
+    InterviewProgressResponse,
+    InterviewSessionResponse,
+    InterviewTurnResponse,
+    InterviewerUtterance,
+    SubmitAnswerRequest,
+)
+from backend.app.schemas.question import CandidateQuestionView
+from backend.app.schemas.resume import CandidateProfile
+from backend.app.services.interview.conversation_manager import (
+    append_message,
+    build_bounded_llm_context,
+    get_conversation_history,
+)
+from backend.app.services.interview.interviewer_service import generate_interviewer_turn
+from backend.app.services.interview.question_sequencer import (
+    get_active_question,
+    get_answered_question_ids,
+    get_next_question,
+    get_ordered_questions,
+    to_candidate_question_view,
+)
+
+logger = get_logger("services.interview.controller")
+
+
+def _record_event(
+    db: Session,
+    session_id: str,
+    event_type: str,
+    question_id: Optional[str] = None,
+    details: Optional[dict[str, Any]] = None,
+) -> None:
+    db.add(
+        InterviewSessionEventRecord(
+            id=str(uuid.uuid4()),
+            session_id=session_id,
+            event_type=event_type,
+            question_id=question_id,
+            details=details,
+        )
+    )
+
+
+def _get_session_or_404(db: Session, session_id: str) -> InterviewSessionRecord:
+    try:
+        record = db.get(InterviewSessionRecord, session_id)
+    except SQLAlchemyError as exc:
+        logger.error("Database error fetching interview session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to query interview session from PostgreSQL.") from exc
+
+    if record is None:
+        raise MockSarthiError("Interview session not found.", status_code=404)
+    return record
+
+
+def _to_session_response(record: InterviewSessionRecord) -> InterviewSessionResponse:
+    return InterviewSessionResponse(
+        id=record.id,
+        candidate_session_id=record.candidate_session_id,
+        question_set_id=record.question_set_id,
+        resume_id=record.resume_id,
+        jd_analysis_id=record.jd_analysis_id,
+        target_role=record.target_role,
+        category=record.category,
+        difficulty=record.difficulty,
+        communication_mode=record.communication_mode,  # type: ignore[arg-type]
+        status=record.status,  # type: ignore[arg-type]
+        current_question_position=record.current_question_position,
+        total_questions=record.total_questions,
+        duration_minutes=record.duration_minutes,
+        total_tokens=record.total_tokens,
+        started_at=record.started_at,
+        ended_at=record.ended_at,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def _compute_progress(db: Session, record: InterviewSessionRecord) -> InterviewProgressResponse:
+    answered_count = len(get_answered_question_ids(db, record.id))
+    total = max(1, record.total_questions)
+    remaining = max(0, record.total_questions - answered_count)
+    pct = round((answered_count / total) * 100.0, 2)
+    return InterviewProgressResponse(
+        session_id=record.id,
+        status=record.status,  # type: ignore[arg-type]
+        current_question_position=record.current_question_position,
+        total_questions=record.total_questions,
+        answered_questions=answered_count,
+        remaining_questions=remaining,
+        completion_percentage=pct,
+        duration_minutes=record.duration_minutes,
+    )
+
+
+def _build_session_context(db: Session, record: InterviewSessionRecord) -> dict[str, Any]:
+    """Build safe, non-sensitive candidate/session context for the AI interviewer."""
+    resume_record = db.get(ResumeRecord, record.resume_id)
+    candidate_name = None
+    top_skills: list[str] = []
+    project_names: list[str] = []
+
+    if resume_record and resume_record.structured_profile:
+        profile = CandidateProfile.model_validate(resume_record.structured_profile)
+        candidate_name = profile.personal_information.full_name
+        top_skills = (
+            profile.skills.programming_languages[:4]
+            + profile.skills.frameworks[:3]
+            + profile.skills.ai_ml_genai_skills[:3]
+        )
+        project_names = [p.project_name for p in profile.projects[:3]]
+
+    return {
+        "target_role": record.target_role,
+        "category": record.category,
+        "communication_mode": record.communication_mode,
+        "total_questions": record.total_questions,
+        "duration_minutes": record.duration_minutes,
+        "candidate_summary": {
+            "name": candidate_name,
+            "stated_skills": top_skills,
+            "stated_projects": project_names,
+        },
+    }
+
+
+def create_interview_session(
+    db: Session,
+    request: CreateInterviewSessionRequest,
+) -> InterviewSessionResponse:
+    """Create a new interview session in CREATED state from a Phase 4 question set."""
+    try:
+        qset = db.get(QuestionSetRecord, request.question_set_id)
+    except SQLAlchemyError as exc:
+        logger.error("Database error loading question_set_id=%s: %s", request.question_set_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to query question set from PostgreSQL.") from exc
+
+    if qset is None:
+        raise MockSarthiError("Selected question set was not found.", status_code=404)
+    if qset.generation_status != "completed":
+        raise InterviewValidationError("Selected question set is not completed.")
+
+    ordered_questions = get_ordered_questions(db, qset.id)
+    if not ordered_questions:
+        raise InterviewValidationError("Selected question set contains zero questions.")
+
+    session_id = str(uuid.uuid4())
+    record = InterviewSessionRecord(
+        id=session_id,
+        candidate_session_id=request.candidate_session_id or qset.session_id,
+        question_set_id=qset.id,
+        resume_id=qset.resume_id,
+        jd_analysis_id=qset.jd_analysis_id,
+        target_role=qset.target_role,
+        category=qset.category,
+        difficulty=qset.difficulty,
+        communication_mode=request.communication_mode,
+        status="CREATED",
+        current_question_position=0,
+        total_questions=len(ordered_questions),
+        duration_minutes=qset.duration_minutes,
+    )
+
+    try:
+        db.add(record)
+        _record_event(
+            db,
+            session_id=session_id,
+            event_type="INTERVIEW_CREATED",
+            details={
+                "question_set_id": qset.id,
+                "communication_mode": request.communication_mode,
+                "total_questions": len(ordered_questions),
+            },
+        )
+        db.commit()
+        db.refresh(record)
+        logger.info("Created interview session id=%s (%s)", session_id, request.communication_mode)
+        return _to_session_response(record)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error creating interview session: %s", exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to create interview session in PostgreSQL.") from exc
+
+
+def list_interview_sessions(
+    db: Session,
+    candidate_session_id: Optional[str] = None,
+    limit: int = 25,
+) -> list[InterviewSessionResponse]:
+    """List interview sessions ordered from newest to oldest."""
+    stmt = (
+        select(InterviewSessionRecord)
+        .order_by(desc(InterviewSessionRecord.created_at))
+        .limit(limit)
+    )
+    if candidate_session_id:
+        stmt = stmt.where(InterviewSessionRecord.candidate_session_id == candidate_session_id)
+
+    try:
+        records = db.execute(stmt).scalars().all()
+        return [_to_session_response(r) for r in records]
+    except SQLAlchemyError as exc:
+        logger.error("Database error listing interview sessions: %s", exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to query interview sessions from PostgreSQL.") from exc
+
+
+def get_interview_session(db: Session, session_id: str) -> InterviewSessionResponse:
+    """Retrieve an interview session by ID."""
+    record = _get_session_or_404(db, session_id)
+    return _to_session_response(record)
+
+
+def get_interview_progress(db: Session, session_id: str) -> InterviewProgressResponse:
+    """Return deterministic progress metrics for a session."""
+    record = _get_session_or_404(db, session_id)
+    return _compute_progress(db, record)
+
+
+def get_current_question(db: Session, session_id: str) -> CandidateQuestionView:
+    """Return the currently active question for an IN_PROGRESS or PAUSED session."""
+    record = _get_session_or_404(db, session_id)
+    if record.status == "CREATED":
+        raise InterviewStateError("Interview has not started yet. Start the interview first.")
+    if record.status in {"COMPLETED", "CANCELLED"}:
+        raise InterviewStateError(f"Interview is already {record.status}; no active question.")
+
+    active = get_active_question(db, record)
+    if active is None:
+        raise InterviewStateError("No active question found for the current session position.")
+    return to_candidate_question_view(active)
+
+
+def start_interview(
+    db: Session,
+    session_id: str,
+    settings: Settings,
+    openai_client: Optional[OpenAI] = None,
+) -> InterviewTurnResponse:
+    """Transition CREATED -> IN_PROGRESS, deliver intro + first question, and persist."""
+    record = _get_session_or_404(db, session_id)
+    if record.status != "CREATED":
+        raise InterviewStateError(
+            f"Cannot start interview in '{record.status}' state. Only CREATED sessions can be started."
+        )
+
+    ordered = get_ordered_questions(db, record.question_set_id)
+    if not ordered:
+        raise InterviewValidationError("Question set has no questions.")
+    first_question = ordered[0]
+
+    session_context = _build_session_context(db, record)
+    # Call LLM BEFORE mutating DB state so an API failure leaves session cleanly in CREATED.
+    llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+        turn_type="introduction",
+        session_context=session_context,
+        recent_messages=[],
+        settings=settings,
+        scheduled_question=first_question.question_text,
+        context_summary=record.context_summary,
+        openai_client=openai_client,
+    )
+
+    try:
+        record.status = "IN_PROGRESS"
+        record.current_question_position = first_question.order_index
+        record.started_at = datetime.now(timezone.utc)
+        if tokens_used:
+            record.total_tokens += tokens_used
+
+        msg = append_message(
+            db,
+            session_id=record.id,
+            role="interviewer",
+            content=llm_turn.interviewer_message,
+            question_id=first_question.id,
+        )
+        _record_event(db, session_id=record.id, event_type="INTERVIEW_STARTED")
+        _record_event(
+            db,
+            session_id=record.id,
+            event_type="QUESTION_ISSUED",
+            question_id=first_question.id,
+            details={"order_index": first_question.order_index},
+        )
+        db.commit()
+        db.refresh(record)
+        db.refresh(msg)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error starting interview session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to start interview session in PostgreSQL.") from exc
+
+    return InterviewTurnResponse(
+        session=_to_session_response(record),
+        interviewer_utterance=InterviewerUtterance(
+            text=llm_turn.interviewer_message,
+            utterance_type="introduction",
+            question_id=first_question.id,
+            turn_number=msg.turn_number,
+            communication_mode=record.communication_mode,  # type: ignore[arg-type]
+        ),
+        active_question=to_candidate_question_view(first_question),
+        progress=_compute_progress(db, record),
+        llm_tokens_used=tokens_used,
+        llm_latency_ms=latency_ms,
+    )
+
+
+def submit_candidate_answer(
+    db: Session,
+    session_id: str,
+    request: SubmitAnswerRequest,
+    settings: Settings,
+    openai_client: Optional[OpenAI] = None,
+) -> InterviewTurnResponse:
+    """Validate answer against active question, generate transition/closing, and persist."""
+    record = _get_session_or_404(db, session_id)
+    if record.status != "IN_PROGRESS":
+        raise InterviewStateError(
+            f"Cannot submit answer when interview status is '{record.status}'. Session must be IN_PROGRESS."
+        )
+
+    answer_text = request.answer_text.strip()
+    if not answer_text:
+        raise InterviewValidationError("Answer text cannot be empty.")
+    if len(answer_text) > settings.max_answer_chars:
+        raise InterviewValidationError(
+            f"Answer exceeds maximum length of {settings.max_answer_chars} characters."
+        )
+
+    active_question = get_active_question(db, record)
+    if active_question is None:
+        raise InterviewStateError("No active question is currently issued.")
+
+    if request.question_id != active_question.id:
+        raise InterviewValidationError(
+            "Submitted question_id does not match the currently active issued question."
+        )
+
+    answered_ids = get_answered_question_ids(db, record.id)
+    if active_question.id in answered_ids:
+        raise InterviewStateError("An answer has already been submitted for this question.")
+
+    next_question = get_next_question(db, record)
+    turn_type = "question_transition" if next_question is not None else "closing"
+
+    recent_messages = build_bounded_llm_context(
+        db,
+        session_id=record.id,
+        window_turns=settings.interview_context_window_turns,
+    )
+    session_context = _build_session_context(db, record)
+
+    # Call OpenAI BEFORE committing DB changes so API failures do not corrupt session state.
+    llm_turn, tokens_used, latency_ms = generate_interviewer_turn(
+        turn_type=turn_type,
+        session_context=session_context,
+        recent_messages=recent_messages,
+        settings=settings,
+        scheduled_question=next_question.question_text if next_question else None,
+        candidate_latest_answer=answer_text,
+        context_summary=record.context_summary,
+        openai_client=openai_client,
+    )
+
+    try:
+        answer_record = InterviewAnswerRecord(
+            id=str(uuid.uuid4()),
+            session_id=record.id,
+            question_id=active_question.id,
+            answer_content=answer_text,
+            submission_status="submitted",
+        )
+        db.add(answer_record)
+
+        append_message(
+            db,
+            session_id=record.id,
+            role="candidate",
+            content=answer_text,
+            question_id=active_question.id,
+        )
+        _record_event(
+            db,
+            session_id=record.id,
+            event_type="ANSWER_SUBMITTED",
+            question_id=active_question.id,
+            details={"input_source": request.input_source},
+        )
+
+        interviewer_msg = append_message(
+            db,
+            session_id=record.id,
+            role="interviewer",
+            content=llm_turn.interviewer_message,
+            question_id=next_question.id if next_question else None,
+        )
+
+        if tokens_used:
+            record.total_tokens += tokens_used
+
+        if next_question is not None:
+            record.current_question_position = next_question.order_index
+            _record_event(
+                db,
+                session_id=record.id,
+                event_type="QUESTION_ISSUED",
+                question_id=next_question.id,
+                details={"order_index": next_question.order_index},
+            )
+        else:
+            record.status = "COMPLETED"
+            record.ended_at = datetime.now(timezone.utc)
+            _record_event(db, session_id=record.id, event_type="INTERVIEW_COMPLETED")
+
+        db.commit()
+        db.refresh(record)
+        db.refresh(answer_record)
+        db.refresh(interviewer_msg)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error submitting answer for session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to save candidate answer to PostgreSQL.") from exc
+
+    return InterviewTurnResponse(
+        session=_to_session_response(record),
+        interviewer_utterance=InterviewerUtterance(
+            text=llm_turn.interviewer_message,
+            utterance_type="question_transition" if next_question else "closing",
+            question_id=next_question.id if next_question else None,
+            turn_number=interviewer_msg.turn_number,
+            communication_mode=record.communication_mode,  # type: ignore[arg-type]
+        ),
+        active_question=to_candidate_question_view(next_question) if next_question else None,
+        progress=_compute_progress(db, record),
+        submitted_answer=InterviewAnswerResponse(
+            id=answer_record.id,
+            session_id=answer_record.session_id,
+            question_id=answer_record.question_id,
+            answer_content=answer_record.answer_content,
+            submission_status=answer_record.submission_status,
+            submitted_at=answer_record.submitted_at,
+        ),
+        llm_tokens_used=tokens_used,
+        llm_latency_ms=latency_ms,
+    )
+
+
+def pause_interview(db: Session, session_id: str) -> InterviewSessionResponse:
+    """Pause an IN_PROGRESS interview session."""
+    record = _get_session_or_404(db, session_id)
+    if record.status != "IN_PROGRESS":
+        raise InterviewStateError(
+            f"Cannot pause interview in '{record.status}' state. Only IN_PROGRESS sessions can be paused."
+        )
+
+    try:
+        record.status = "PAUSED"
+        _record_event(db, session_id=record.id, event_type="INTERVIEW_PAUSED")
+        db.commit()
+        db.refresh(record)
+        return _to_session_response(record)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error pausing session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to pause interview session.") from exc
+
+
+def resume_interview(db: Session, session_id: str) -> InterviewSessionResponse:
+    """Resume a PAUSED interview session."""
+    record = _get_session_or_404(db, session_id)
+    if record.status != "PAUSED":
+        raise InterviewStateError(
+            f"Cannot resume interview in '{record.status}' state. Only PAUSED sessions can be resumed."
+        )
+
+    try:
+        record.status = "IN_PROGRESS"
+        _record_event(db, session_id=record.id, event_type="INTERVIEW_RESUMED")
+        db.commit()
+        db.refresh(record)
+        return _to_session_response(record)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error resuming session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to resume interview session.") from exc
+
+
+def end_interview(
+    db: Session,
+    session_id: str,
+    request: EndInterviewRequest,
+) -> InterviewSessionResponse:
+    """End (COMPLETED) or cancel (CANCELLED) an active or created interview session."""
+    record = _get_session_or_404(db, session_id)
+    if record.status in {"COMPLETED", "CANCELLED"}:
+        raise InterviewStateError(f"Interview session is already '{record.status}'.")
+
+    new_status = "CANCELLED" if request.cancel else "COMPLETED"
+    event_type = "INTERVIEW_CANCELLED" if request.cancel else "INTERVIEW_COMPLETED"
+
+    try:
+        record.status = new_status
+        record.ended_at = datetime.now(timezone.utc)
+        _record_event(
+            db,
+            session_id=record.id,
+            event_type=event_type,
+            details={"reason": request.reason} if request.reason else None,
+        )
+        db.commit()
+        db.refresh(record)
+        return _to_session_response(record)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.error("Database error ending session=%s: %s", session_id, exc.__class__.__name__)
+        raise DatabaseConnectionError("Failed to end interview session.") from exc
+
+
+def get_session_history(db: Session, session_id: str):
+    """Return isolated, ordered conversation history for an interview session."""
+    _get_session_or_404(db, session_id)
+    return get_conversation_history(db, session_id)

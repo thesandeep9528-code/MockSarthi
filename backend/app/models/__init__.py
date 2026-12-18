@@ -1,5 +1,11 @@
 """SQLAlchemy ORM models package."""
 
+from backend.app.models.interview import (
+    InterviewAnswerRecord,
+    InterviewMessageRecord,
+    InterviewSessionEventRecord,
+    InterviewSessionRecord,
+)
 from backend.app.models.job_description import JobDescriptionAnalysisRecord
 from backend.app.models.question import GeneratedQuestionRecord, QuestionSetRecord
 from backend.app.models.resume import ResumeRecord
@@ -9,4 +15,8 @@ __all__ = [
     "JobDescriptionAnalysisRecord",
     "QuestionSetRecord",
     "GeneratedQuestionRecord",
+    "InterviewSessionRecord",
+    "InterviewMessageRecord",
+    "InterviewAnswerRecord",
+    "InterviewSessionEventRecord",
 ]
