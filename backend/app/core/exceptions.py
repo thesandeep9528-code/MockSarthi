@@ -57,6 +57,13 @@ class LLMServiceError(MockSarthiError):
         super().__init__(message=message, status_code=status_code)
 
 
+class JDValidationError(MockSarthiError):
+    """Raised when a job description submission fails input validation."""
+
+    def __init__(self, message: str):
+        super().__init__(message=message, status_code=status.HTTP_400_BAD_REQUEST)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register global exception handlers on the FastAPI application."""
 

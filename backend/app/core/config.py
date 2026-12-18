@@ -61,6 +61,7 @@ class Settings(BaseModel):
     # OpenAI Configuration (Phase 2+)
     openai_api_key: Optional[str] = Field(default=None)
     openai_model: str = Field(default="gpt-4o-mini")
+    openai_embedding_model: str = Field(default="text-embedding-3-small")
     openai_temperature: float = Field(default=0.0)
     openai_max_tokens: int = Field(default=4096)
 
@@ -68,6 +69,17 @@ class Settings(BaseModel):
     max_resume_file_size_mb: int = Field(default=10)
     min_resume_text_chars: int = Field(default=80)
     resume_storage_dir: Path = Field(default_factory=lambda: PROJECT_ROOT / "storage" / "resumes")
+
+    # Job Description Analysis & Scoring Settings (Phase 3)
+    min_jd_text_chars: int = Field(default=60)
+    max_jd_text_chars: int = Field(default=25000)
+    jd_semantic_similarity_threshold: float = Field(default=0.72)
+    jd_weak_similarity_threshold: float = Field(default=0.55)
+    weight_required_skills: float = Field(default=0.45)
+    weight_preferred_skills: float = Field(default=0.15)
+    weight_project_relevance: float = Field(default=0.20)
+    weight_experience_alignment: float = Field(default=0.10)
+    weight_education_qualifications: float = Field(default=0.10)
 
     @property
     def database_url(self) -> str:
@@ -125,9 +137,18 @@ def get_settings() -> Settings:
         database_url_override=os.getenv("DATABASE_URL") or None,
         openai_api_key=os.getenv("OPENAI_API_KEY") or None,
         openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        openai_embedding_model=os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
         openai_temperature=float(os.getenv("OPENAI_TEMPERATURE", "0.0")),
         openai_max_tokens=int(os.getenv("OPENAI_MAX_TOKENS", "4096")),
         max_resume_file_size_mb=int(os.getenv("MAX_RESUME_FILE_SIZE_MB", "10")),
         min_resume_text_chars=int(os.getenv("MIN_RESUME_TEXT_CHARS", "80")),
         resume_storage_dir=_resolve_storage_dir(os.getenv("RESUME_STORAGE_DIR")),
+        min_jd_text_chars=int(os.getenv("MIN_JD_TEXT_CHARS", "60")),
+        max_jd_text_chars=int(os.getenv("MAX_JD_TEXT_CHARS", "25000")),
+        jd_semantic_similarity_threshold=float(
+            os.getenv("JD_SEMANTIC_SIMILARITY_THRESHOLD", "0.72")
+        ),
+        jd_weak_similarity_threshold=float(
+            os.getenv("JD_WEAK_SIMILARITY_THRESHOLD", "0.55")
+        ),
     )
