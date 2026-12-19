@@ -1,39 +1,69 @@
-# MockSarthi — Your AI Interview Companion
+# 🎯 MockSarthi — Your AI Interview Companion
 
-**A Generative AI-powered interview preparation platform for internship and fresher-level candidates, featuring Resume & JD Intelligence, a Shared AI Interview Engine across Text, Voice, and Video modes, Evidence-Based Evaluation, Adaptive Difficulty, Contextual Follow-ups, Consent-Gated Recording, and Performance Benchmarking.**
+**A Generative AI-powered interview preparation platform built for students, freshers, and internship applicants—combining Resume & Job Description Intelligence, a Shared AI Interview Engine across Text, Voice, and Video modes, Rubric-Based Evaluation, Category-Wise Adaptive Difficulty, Contextual Follow-Ups, Consent-Gated Recording, Analytics, Benchmarking, and Continuous Personalization.**
+
+---
+
+## 📑 Table of Contents
+
+- [1. Project Overview](#1-project-overview)
+- [2. Key Features](#2-key-features)
+- [3. System Architecture](#3-system-architecture)
+- [4. Interview Workflow](#4-interview-workflow)
+- [5. GenAI Implementation](#5-genai-implementation)
+- [6. Tech Stack](#6-tech-stack)
+- [7. Development Challenges & Solutions](#7-development-challenges--solutions)
+- [8. Evaluation & Performance](#8-evaluation--performance)
+- [9. Project Limitations](#9-project-limitations)
+- [10. Future Scope](#10-future-scope)
+- [11. Database Architecture](#11-database-architecture)
+- [12. Local Setup & Installation](#12-local-setup--installation-windows--vs-code)
+- [13. Running Tests](#13-running-tests)
+- [14. Deployment Guide](#14-deployment-guide--production-considerations)
+- [15. Privacy & Security](#15-privacy--security)
+- [16. Screenshots](#16-screenshots)
 
 ---
 
 ## 1. Project Overview
 
-MockSarthi simulates realistic technical, coding, project-based, HR, behavioral, and scenario-based interviews tailored to a candidate's uploaded PDF resume and optional target Job Description (JD). Unlike generic chatbots or static question banks, MockSarthi pairs deterministic backend state management with structured OpenAI LLM outputs, embeddings-based hybrid matching, and multi-dimensional answer evaluation.
+**MockSarthi** is a full-stack Generative AI interview preparation platform designed to help **college students, freshers, and internship applicants** practice realistic technical, coding, project-based, HR, behavioral, and scenario-based interviews.
 
-### Problem Statement
+### The Problem It Solves
+Students preparing for internships and entry-level engineering roles often rely on static question banks or generic chatbots that:
+- Ignore the candidate's actual resume projects, tech stack, and target Job Description (JD).
+- Ask disconnected questions without probing technical claims, trade-offs, or missing details.
+- Fail to adapt difficulty or track recurring conceptual mistakes across sessions.
 
-Students and freshers preparing for technical internships and entry-level roles often lack access to realistic, personalized mock interviews that:
-- Probe their actual resume projects and technical claims instead of asking generic textbook questions.
-- Adapt question difficulty based on demonstrated performance.
-- Ask context-aware follow-up questions when answers are vague, incomplete, or technically inaccurate.
-- Provide structured, rubric-based feedback and track readiness over time.
+### How Generative AI & Three Interview Modes Work Together
+MockSarthi pairs **deterministic Python state management** with **OpenAI structured LLM outputs, embeddings, Whisper STT, and TTS** behind a **single Shared AI Interview Engine** across three communication modes:
+- **Text Mode:** Chat-style interface with server-side timer, pause/resume, and Simulation vs. Practice feedback visibility.
+- **Voice Mode:** Browser microphone capture, OpenAI Whisper speech-to-text (English & Hinglish support), and OpenAI text-to-speech interviewer responses.
+- **Video Mode:** Two-person browser call layout using WebRTC peer connections, live candidate webcam, and a switchable AI Avatar / real-time Voice Visualizer panel.
 
 ---
 
 ## 2. Key Features
 
-- **Resume Intelligence (PyMuPDF + Structured LLM Output):** Validates PDFs, extracts text per page, detects scanned/empty PDFs, and builds a hallucination-guarded structured candidate profile.
-- **Job Description Intelligence & Hybrid Matching:** Extracts required/preferred skills and responsibilities, computes OpenAI embedding cosine similarity + exact skill matching + LLM reasoning, and produces a weighted Job Fit Score (0–100) and preparation gap analysis.
-- **Intelligent Question Generation:** Generates non-duplicate, category-specific questions across 7+ categories (`Technical`, `Project-based`, `Coding`, `Problem-solving`, `HR`, `Behavioral`, `Scenario-based`, `Mixed`) with hidden evaluation criteria.
-- **Shared AI Interview Engine:** Single controller managing session state (`CREATED`, `IN_PROGRESS`, `PAUSED`, `COMPLETED`, `CANCELLED`), bounded conversation context, and one-question-at-a-time pacing across **Text**, **Voice**, and **Video** modes.
-- **Answer Evaluation Engine:** Evaluates answers on 5 core dimensions (`Technical Accuracy`, `Conceptual Understanding`, `Problem-Solving & Reasoning`, `Completeness`, `Communication Clarity`) plus category-specific coding/STAR fields, excluding failed or low-confidence evaluations from aggregates.
-- **Category-Wise Adaptive Difficulty:** Adjusts `Easy ↔ Medium ↔ Hard` per category using a rolling window of reliable evaluations without abrupt jumps.
-- **Contextual Follow-Up Engine:** Decides whether a follow-up (`Deep-dive`, `Cross-question`, `Clarification`, `Why/How`, `Scenario`, `Challenge`, `Correction probe`, `Alternative approach`) is warranted based on the candidate's actual answer.
-- **Three Unified Interview Modes:**
-  - **Text Mode:** Chat-style interface with server-side timer, pause/resume, and Simulation vs. Practice feedback visibility.
-  - **Voice Mode:** Browser microphone capture, OpenAI Whisper STT (`whisper-1`) with Hinglish/English support, and OpenAI TTS (`tts-1`) interviewer speech.
-  - **Video Mode:** Two-person browser call layout using WebRTC peer connections, live candidate webcam, and AI interviewer panel.
-- **AI Avatar & Real-Time Voice Visualizer:** Switchable SVG AI interviewer avatar (amplitude-driven mouth animation + idle/listening/thinking/speaking states) and Web Audio API voice visualizer.
-- **Consent-Gated Recording & Transcripts:** Separate explicit opt-in for audio/video `MediaRecorder` capture and speaker-labeled transcripts, stored privately outside public static directories with short-lived HMAC-signed playback URLs.
-- **Performance Analytics, Readiness & Practice Benchmarking:** Tracks score trends, recurring mistake patterns, evidence-gated readiness (`Insufficient Evidence`, `Needs Improvement`, `Developing`, `Interview Ready`), and internal practice benchmarks across 6 role profiles.
+> **Status Legend:** `Implemented` = Verified end-to-end in backend/UI tests (live OpenAI calls require `OPENAI_API_KEY`) · `Partially Implemented` = Core logic verified, live external/browser/auth scope limited · `Planned` = Future roadmap.
+
+| Feature | Description | How It Works / Value Provided | Status |
+| :--- | :--- | :--- | :--- |
+| **Resume Intelligence** | PDF upload, validation, text extraction, and structured candidate profiling. | PyMuPDF extracts page-aware text and rejects empty/scanned PDFs; OpenAI structured output extracts skills, projects, education, and experience with hallucination guards. | `Partially Implemented` *(no OCR for scanned PDFs)* |
+| **JD Intelligence & Matching** | Extracts JD requirements and compares them against a saved resume. | Combines exact skill matching, OpenAI embedding cosine similarity, and LLM reasoning to compute a weighted Job Fit Score (0–100) and gap report. | `Implemented` |
+| **Personalized Question Generation** | Generates non-duplicate, role- and resume-grounded questions. | Uses category-specific prompts, lexical + semantic deduplication, coding specs, and Phase 17 personalization context (`avoid_repeating_questions`). | `Implemented` |
+| **Shared Interview Modes (Text / Voice / Video)** | Unified interview engine across typing, speech, and webcam video. | A single `InterviewController` manages state (`CREATED`, `IN_PROGRESS`, `PAUSED`, `COMPLETED`, `CANCELLED`), bounded context, and pacing across all 3 modes. | `Partially Implemented` *(live TURN/HTTPS WebRTC not tested in prod)* |
+| **Answer Evaluation Engine** | Multi-dimensional, rubric-backed answer scoring and feedback. | Evaluates 5 core dimensions plus coding/STAR fields using category-specific weights and hidden Phase 4 criteria; deterministic `0` for empty answers. | `Implemented` |
+| **Adaptive Difficulty** | Dynamic `Easy ↔ Medium ↔ Hard` adjustment per category. | Uses a rolling window of reliable Phase 6 evaluations per category (`>= 85` step up, `< 60` step down) without jumping tiers or altering fixed modes. | `Implemented` |
+| **Contextual Follow-Up Engine** | Human-like probing based on the candidate's actual answer. | Decides whether to ask a `Deep-dive`, `Cross-question`, `Clarification`, `Why/How`, `Challenge`, or `Correction probe` within strict per-session limits. | `Implemented` |
+| **AI Avatar & Voice Visualizer** | Visual interviewer presence in Voice and Video modes. | Switchable SVG AI Avatar (Web Audio amplitude-driven mouth animation) and Canvas Voice Visualizer synced to TTS playback state. | `Implemented` *(amplitude-based lip-sync)* |
+| **Consent-Gated Recording & Transcripts** | Private audio/video recording and speaker-labeled transcripts. | Separate explicit opt-in consent; browser `MediaRecorder` uploads to private local or S3 storage accessed via short-lived HMAC-signed URLs. | `Implemented` |
+| **Performance Analytics & Readiness** | Historical trends, recurring mistakes, and readiness labels. | Excludes failed/low-confidence evaluations; detects recurring mistakes (`>= 2` occurrences) and gates readiness (`Insufficient Evidence` → `Interview Ready`). | `Implemented` |
+| **Role-Specific Benchmarking** | Compares session performance against configurable role baselines. | Evaluates 6 internal practice profiles (`Python Developer`, `Backend Developer`, `GenAI Engineer`, `AI/ML Intern`, `Data Analyst`, `Software Developer`). | `Implemented` *(internal practice baselines)* |
+| **Personalization Memory & Recommendations** | Cross-session memory, topic retention, and next-practice ranking. | Upserts deduplicated PostgreSQL memories (`strength`, `weakness`, `mistake`, `project`, `preference`) and tracks `Improving` / `Needs Reassessment` topics. | `Implemented` |
+| **Daily Preparation Plan** | Time-budgeted daily study and mock interview planner. | Schedules weak/reassessment/JD-gap tasks within `daily_minutes`, avoids recently completed tasks, and tracks task completion status. | `Implemented` |
+| **Interview History & Comparison** | Side-by-side comparison of past sessions and benchmark deltas. | Compares comparable sessions with explicit warnings when category or difficulty differs. | `Implemented` |
+| **Authentication & User Isolation** | Multi-user isolation across sessions and resources. | Session-scoped routes enforce `candidate_session_id` (`403 Forbidden` on mismatch); full OAuth2/JWT accounts are not yet implemented and older Phase 2–4 routes lack `403` checks. | `Partially Implemented` |
 
 ---
 
@@ -42,86 +72,201 @@ Students and freshers preparing for technical internships and entry-level roles 
 ```mermaid
 flowchart TB
     subgraph Client["Frontend (Streamlit + Browser Web APIs)"]
-        UI["Streamlit Panels (Resume, JD, Questions, Interview, Analytics)"]
-        MicCam["Web Audio / MediaDevices / MediaRecorder"]
-        WebRTCClient["WebRTC PeerConnection + SVG Avatar / Visualizer"]
+        UI["Streamlit Panels (Resume, JD, Questions, Interview, Analytics & Personalization)"]
+        VoiceUI["Web Audio API & MediaDevices Mic Capture"]
+        VideoUI["WebRTC PeerConnection + SVG Avatar / Voice Visualizer"]
+        RecUI["Consent-Gated MediaRecorder Widget"]
     end
 
     subgraph Backend["FastAPI Backend (backend/app)"]
         API["REST & WebSocket Routers (/api/v1/*)"]
         Controller["Shared Interview Controller (Phase 5)"]
-        Engines["GenAI & Analytics Engines"]
-        Storage["Private Storage Adapter (Local / Optional S3)"]
+        ResumeJD["Resume & JD Intelligence (Phases 2-3)"]
+        QGen["Question Generation & Personalization (Phases 4 & 17)"]
+        EvalAdapt["Answer Evaluation, Adaptive Difficulty & Follow-Ups (Phases 6-8)"]
+        AnalyticsBench["Analytics, Readiness, Benchmarking & Planner (Phases 14-15, 17)"]
+        MediaSvc["Voice STT/TTS, WebRTC Signaling & Private Storage (Phases 10-13)"]
     end
 
-    subgraph External["External Services & Persistence"]
-        PG["PostgreSQL (20 SQLAlchemy Tables)"]
+    subgraph External["Persistence & External Services"]
+        PG["PostgreSQL (25 SQLAlchemy Tables)"]
         OpenAI["OpenAI API (Chat Completions, Embeddings, Whisper STT, TTS)"]
-        STUN["STUN / TURN Servers (WebRTC ICE)"]
+        Storage["Private Storage (Local Disk / Optional S3)"]
+        ICE["STUN / TURN Servers (WebRTC ICE)"]
     end
 
     UI -->|"HTTP / JSON"| API
-    MicCam -->|"Chunked Audio / MediaRecorder"| API
-    WebRTCClient <-->|"Signaling"| API
-    WebRTCClient <-->|"ICE / Media"| STUN
+    VoiceUI -->|"Audio / WebSocket"| API
+    VideoUI <-->|"SDP & ICE Signaling"| API
+    VideoUI <-->|"Peer Media / ICE"| ICE
+    RecUI -->|"Consented Media Upload"| API
+
     API --> Controller
-    Controller --> Engines
-    Engines --> OpenAI
-    API --> Storage
+    API --> ResumeJD
+    API --> QGen
+    API --> AnalyticsBench
+    API --> MediaSvc
+
+    Controller --> EvalAdapt
+    Controller -->|"On COMPLETED"| AnalyticsBench
+    QGen -->|"Personalization Context"| AnalyticsBench
+
+    ResumeJD --> OpenAI
+    QGen --> OpenAI
+    EvalAdapt --> OpenAI
+    MediaSvc --> OpenAI
+    MediaSvc --> Storage
+
     Controller --> PG
-    Engines --> PG
+    ResumeJD --> PG
+    QGen --> PG
+    EvalAdapt --> PG
+    AnalyticsBench --> PG
+    MediaSvc --> PG
 ```
 
----
+### Architecture Component Summary
 
-## 4. Main User Workflow
-
-```mermaid
-flowchart LR
-    A["1. Upload / Select PDF Resume"] --> B["2. Optional JD Analysis & Fit Gap"]
-    B --> C["3. Configure Simulation & Generate Questions"]
-    C --> D["4. Start Interview (Text / Voice / Video)"]
-    D --> E["5. Submit Answer (Typed or STT Transcript)"]
-    E --> F["6. Evaluate Answer (Phase 6)"]
-    F --> G["7. Adaptive Difficulty & Follow-up Check (Phases 7-8)"]
-    G -->|"More Questions / Follow-up"| D
-    G -->|"Completed"| H["8. Final Report, Consented Recording, Analytics & Benchmark"]
-```
-
----
-
-## 5. GenAI Architecture & Technology Stack
-
-| Component | Technology | Rationale |
+| Layer | Responsibility | Key Modules |
 | :--- | :--- | :--- |
-| **Backend API** | FastAPI + Uvicorn | Async support, native Pydantic validation, clean OpenAPI docs (disabled in production), WebSocket/signaling support. |
-| **Frontend** | Streamlit + Custom HTML/JS Components | Rapid Python-first UI with embedded browser components for Web Audio, `MediaRecorder`, WebRTC, and SVG/Canvas visuals. |
-| **Database** | PostgreSQL + SQLAlchemy | Relational integrity across 20 normalized tables (`resumes`, `job_descriptions`, `interview_sessions`, `answer_evaluations`, `simulation_benchmarks`, etc.). |
-| **LLM & Speech** | OpenAI Python SDK | Structured JSON outputs (`gpt-4o-mini` configurable), embeddings (`text-embedding-3-small`), Whisper STT (`whisper-1`), and TTS (`tts-1`). |
-| **PDF Parsing** | PyMuPDF (`fitz`) | Fast, page-aware text extraction with detection of empty or scanned PDFs. |
-| **Validation** | Pydantic v2 | Strict schema validation for configuration, API contracts, and LLM structured outputs. |
-
-### GenAI Engineering Safeguards
-- **Prompt Isolation:** Prompts live in `backend/app/prompts/` separate from business logic and services.
-- **Hallucination Prevention:** Resume, JD, evaluation, and follow-up prompts instruct strict grounding in source evidence; missing fields return `null` or empty lists.
-- **Deterministic State Control:** The LLM never controls interview state transitions, question sequencing, or readiness scores—Python controllers and deterministic rules own state and math.
-- **Bounded Context:** Conversation history uses a configurable recent turn window (`INTERVIEW_CONTEXT_WINDOW_TURNS`) with rolling summarization compatibility.
+| **Frontend (`frontend/`)** | Interactive candidate UI, browser mic/webcam capture, WebRTC peer connection, `MediaRecorder`, and SVG/Canvas visuals. | `frontend/app.py`, `frontend/components/*` |
+| **API Layer (`backend/app/api/`)** | Request validation, CORS, exception handling, REST endpoints, and Voice/Video WebSockets. | `backend/app/api/routes/*`, `backend/app/main.py` |
+| **Shared Interview Engine** | Transport-independent state machine, turn management, bounded conversation context, and post-session hooks. | `backend/app/services/interview/controller.py` |
+| **GenAI & Intelligence Services** | Resume/JD parsing, hybrid matching, question generation, answer evaluation, adaptive difficulty, follow-ups, STT/TTS, analytics, benchmarking, and personalization. | `backend/app/services/*`, `backend/app/prompts/*` |
+| **Persistence & Storage** | 25 PostgreSQL tables via SQLAlchemy + private local/S3 file storage with signed playback URLs. | `backend/app/models/*`, `backend/app/database/*` |
 
 ---
 
-## 6. Database Architecture
+## 4. Interview Workflow
 
-PostgreSQL stores **20 SQLAlchemy models** initialized safely on startup via `init_db()` (`backend/app/database/init_db.py`):
-- **Resume & JD:** `resumes`, `job_descriptions`, `jd_match_analyses`
-- **Questions & Sessions:** `question_sets`, `questions`, `interview_sessions`, `interview_messages`, `candidate_answers`
-- **Evaluation, Adaptive & Follow-ups:** `answer_evaluations`, `difficulty_decisions`, `followup_questions`
-- **Voice & Video:** `voice_turns`, `video_sessions`
-- **Recording & Transcripts:** `interview_recordings`, `recording_consents`, `interview_transcripts`
-- **Analytics & Benchmarking:** `analytics_snapshots`, `preparation_roadmap_items`, `simulation_benchmarks` (plus session/report metadata)
+| Step | Stage | User Action | System Action |
+| :---: | :--- | :--- | :--- |
+| **1** | **Resume Upload** | Uploads a text-based PDF resume (or selects a saved one). | Validates PDF header/size, extracts text with PyMuPDF, and builds a structured `CandidateProfile` via OpenAI. |
+| **2** | **JD Analysis (Optional)** | Pastes a target Job Description, company, and role. | Extracts required/preferred skills, computes embedding + exact match + LLM reasoning, and generates a Fit Score (0–100) and gap report. |
+| **3** | **Interview Setup** | Chooses role, target level, simulation type, category, difficulty (`Easy`/`Medium`/`Hard`/`Adaptive`), mode (`Text`/`Voice`/`Video`), and feedback visibility. | Generates a non-duplicate, personalized question set grounded in resume, JD, and Phase 17 memory/weakness context. |
+| **4** | **Interview Start** | Starts the session (and optionally grants separate recording/transcript consent). | `InterviewController` transitions session to `IN_PROGRESS`, starts server-side timer, and presents the first question (plus TTS audio in Voice/Video). |
+| **5** | **Answer Submission** | Submits typed answer or speaks into microphone (reviewed via Whisper STT). | Persists answer, runs Phase 6 rubric evaluation, updates Phase 7 category difficulty (if `Adaptive`), and checks Phase 8 follow-up rules. |
+| **6** | **Completion & Report** | Completes all questions/time or ends the interview manually. | Auto-stops any active recording, marks session `COMPLETED`, triggers Phase 17 personalization refresh, and generates the final report. |
+| **7** | **Analytics & Next Plan** | Views Analytics, Benchmark comparison, and Personalization dashboard. | Updates readiness, recurring mistakes, topic retention (`Improving` / `Needs Reassessment`), next-practice priorities, and daily preparation plan. |
 
 ---
 
-## 7. Local Setup & Installation (Windows / VS Code)
+## 5. GenAI Implementation
+
+| GenAI Component | Technology / Approach Used | Responsibility in MockSarthi |
+| :--- | :--- | :--- |
+| **LLM Integration** | OpenAI Python SDK (`Chat Completions`, `gpt-4o-mini` configurable) | Powers structured resume parsing, JD extraction/reasoning, question generation, interviewer turns, answer evaluation, and contextual follow-ups. |
+| **Prompt Engineering** | Modular prompt builders in `backend/app/prompts/` | Isolates system/user prompts from business logic with category-specific guides and strict anti-hallucination rules. |
+| **Structured Outputs** | Pydantic v2 schemas validated against OpenAI JSON outputs | Guarantees typed, validated responses; malformed or incomplete LLM responses are rejected rather than silently stored. |
+| **Hybrid Semantic Matching** | OpenAI Embeddings (`text-embedding-3-small`) + cosine similarity + exact match + LLM | Prevents false-positive skill matching by distinguishing directly demonstrated skills from weak semantic overlap or missing skills. |
+| **Contextual Questioning** | Bounded conversation window + Phase 17 personalization context | Passes recent turns (`INTERVIEW_CONTEXT_WINDOW_TURNS`), weak topics, reassessment topics, and `avoid_repeating_questions` without sending unbounded history. |
+| **Answer Evaluation** | Question-type evaluation strategies + deterministic Python score weighting | Separates LLM qualitative/dimension scoring from deterministic Python validation, weight checks (sum = 100), and empty-answer handling. |
+| **Personalization & Planning** | Deterministic Python scoring & PostgreSQL memory/retention | Avoids unnecessary LLM calls for routine prioritization, retention tracking, and daily plan budgeting. |
+| **Speech Processing** | OpenAI Whisper (`whisper-1`) STT & OpenAI TTS (`tts-1`) | Transcribes English/Hinglish candidate speech with reviewable transcripts and synthesizes natural interviewer audio. |
+
+---
+
+## 6. Tech Stack
+
+| Technology | Category | Purpose | Why It Was Selected |
+| :--- | :--- | :--- | :--- |
+| **Python 3.11+** | Language | Core backend, frontend, and test runtime | Unified ecosystem across FastAPI, Streamlit, SQLAlchemy, PyMuPDF, and OpenAI SDK. |
+| **FastAPI** | Backend Framework | REST APIs, WebSockets, OpenAPI docs, dependency injection | High performance, async WebSocket support for Voice/Video signaling, and native Pydantic integration. |
+| **Uvicorn** | ASGI Server | Serves the FastAPI backend | Lightweight, production-ready ASGI server. |
+| **Streamlit** | Frontend Framework | Multi-panel interactive web UI + embedded HTML/JS components | Enables rapid iteration on data/AI workflows while supporting custom browser media components. |
+| **PostgreSQL** | Relational Database | Persistent storage across 25 normalized tables | Strong ACID transactions, relational integrity, and JSON column support for structured profiles/evaluations. |
+| **SQLAlchemy** | ORM | Database models, relationships, and session management | Clean Pythonic data modeling and safe `init_db()` schema initialization. |
+| **Pydantic** | Validation | Config management, API schemas, and LLM output validation | Enforces strict contracts at API and LLM boundaries. |
+| **OpenAI Python SDK** | GenAI & Speech | Chat Completions, Embeddings, Whisper STT, and TTS | Official SDK with structured output support and configurable models. |
+| **PyMuPDF (`fitz`)** | PDF Processing | Page-aware text extraction from uploaded PDFs | Fast, accurate extraction with page metadata and empty/scanned PDF detection. |
+| **HTTPX & python-multipart** | HTTP / Upload | Frontend-to-backend HTTP calls and multipart PDF/audio uploads | Clean sync/async HTTP client and FastAPI file upload support. |
+| **python-dotenv** | Configuration | Loads environment variables from `.env` | Keeps secrets out of source control and supports environment-based config. |
+| **Pytest** | Testing | Unit, API (`TestClient`), DB, and Streamlit `AppTest` verification | Comprehensive automated regression testing across all 17 phases. |
+| **Browser Web APIs** | Client Media | `MediaDevices`, Web Audio API, `MediaRecorder`, WebRTC | Standards-based browser mic/camera capture, audio visualization, and peer signaling without heavy plugins. |
+
+---
+
+## 7. Development Challenges & Solutions
+
+| Challenge | Problem Encountered | Root Cause | Solution Implemented | Why the Solution Works |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Multi-Modal Interview Consistency** | Text, Voice, and Video modes risked diverging in question order, timer rules, or evaluation behavior. | Building separate interview loops per mode duplicates state and breaks cross-mode parity. | Built a single transport-independent `InterviewController` (`backend/app/services/interview/controller.py`) shared by all 3 modes. | One source of truth controls session states, sequencing, timers, and hooks regardless of how answers arrive. |
+| **2. Real-Time Browser Media in Streamlit** | Standard Streamlit widgets (`st.file_uploader`, basic audio input) do not support continuous WebRTC calls, live audio visualization, or `MediaRecorder`. | Streamlit reruns Python scripts on interaction and lacks native WebRTC/Web Audio APIs. | Built custom HTML/JS components (`voice_capture_component.py`, `video_interview_component.py`, `ai_visual_engine.py`, `recording_component.py`) talking to FastAPI REST/WebSockets. | Browser APIs handle real-time media locally while FastAPI manages signaling, STT/TTS, and private uploads. |
+| **3. Preventing False Readiness & Analytics Skew** | Failed LLM evaluations, low-confidence scores, or single-answer sessions could inflate or distort readiness and adaptive difficulty. | Naively averaging all evaluation rows mixes failed runs, outliers, and insufficient samples. | Excluded `failed` and low-confidence evaluations in `performance_service.py` and gated readiness/adaptive transitions behind minimum sample thresholds. | Ensures scores and difficulty changes reflect reliable, repeatable evidence (`Insufficient Evidence` when data is sparse). |
+| **4. Idempotent Continuous Personalization** | Re-running post-interview personalization or calling refresh endpoints could double-count mistakes or duplicate memory rows. | Without tracking processed sessions and unique topic keys, repeated calls increment counters or insert duplicates. | Added `UniqueConstraint(candidate_session_id, memory_category, topic_key)` and `processed_session_ids` tracking in `personalization_service.py`. | Guarantees `on_interview_completed` is idempotent and safe against duplicate triggers. |
+| **5. Production Security Defaults** | Keeping `DEBUG=true` and Swagger `/docs` enabled in production exposes internal schema/error details. | Static `.env` defaults can accidentally carry development flags into production deployments. | Updated `config.py` and `main.py` to automatically force `debug=False` and disable `/docs` and `/redoc` when `APP_ENV` is `prod` or `production`. | Protects production deployments even if `DEBUG` is omitted from environment variables. |
+
+---
+
+## 8. Evaluation & Performance
+
+### Table A — Candidate Answer Evaluation Criteria
+
+| Dimension | What MockSarthi Evaluates | Applicability |
+| :--- | :--- | :--- |
+| **Technical Accuracy** | Factual correctness of concepts, APIs, algorithms, and complexity claims. | All technical, coding, and project questions (weighted higher in Technical/Coding). |
+| **Conceptual Understanding** | Depth of *why* and *how* rather than rote keyword matching; accepts valid alternative solutions. | All technical, project, and problem-solving questions. |
+| **Problem-Solving & Reasoning** | Structured decomposition, edge-case awareness, trade-off justification, and debugging approach. | Coding, Problem-Solving, Scenario-Based, and Project-Based questions. |
+| **Completeness** | Coverage of key expected points and hidden Phase 4 evaluation criteria without rewarding filler length. | All question categories. |
+| **Communication Clarity** | Structure, coherence, and STAR completeness (`Situation`, `Task`, `Action`, `Result`) for behavioral answers. | All categories (STAR fields populated for HR/Behavioral). |
+| **Speaking Delivery** | Speaking pace (WPM), filler word rate, and long pauses from STT timing metadata. | **Voice and Video modes only** (Text answers never receive speaking-delivery scores). |
+
+### Table B — Project Evaluation & Benchmarking Status
+
+> In accordance with strict accuracy standards, **no synthetic accuracy percentages or latency numbers are fabricated**. Automated non-live regression tests (`74 passed, 8 deselected` via `pytest -v -k "not test_live_"`) verify deterministic logic, schemas, DB persistence, API contracts, JS syntax, and Streamlit `AppTest` UI flows.
+
+| Metric | Current Measured Status | How It Can Be Tested / Benchmarked |
+| :--- | :--- | :--- |
+| **Question Relevance** | `Not yet benchmarked` *(schema/dedup tested; live quality unmeasured)* | Run `test_live_question_generation_scenarios` and score a labeled resume+JD dataset for grounding and non-repetition. |
+| **Evaluation Consistency** | `Not yet benchmarked` *(deterministic weights & 11 mocked profiles verified)* | Run `test_live_end_to_end_answer_submission_and_evaluation` across repeated trials on a gold-standard answer set to measure score variance. |
+| **Follow-Up Relevance** | `Not yet benchmarked` *(limits & mocked types verified)* | Run `test_live_followup_end_to_end_and_api_endpoints` and audit generated follow-ups against vague vs. complete answers. |
+| **Response Latency** | `Not yet benchmarked` *(tracked per question set & STT turn in DB)* | Query `question_sets.latency_ms` and `voice_turns` latency logs under live OpenAI API calls. |
+| **Resume Extraction Accuracy** | `Not yet benchmarked` *(PyMuPDF & schema validation verified)* | Compare extracted `CandidateProfile` JSON against a manually annotated benchmark set of diverse PDF resumes. |
+| **Session Reliability** | `74 non-live tests passed` *(state machine, timer, refresh recovery verified)* | Run full suite including `test_live_*` tests and multi-user load tests against PostgreSQL. |
+| **Personalization Relevance** | `Not yet benchmarked` *(deterministic rules & 3 Phase 17 tests verified)* | Track pre/post-recommendation score deltas across multi-week candidate practice cohorts. |
+
+---
+
+## 9. Project Limitations
+
+| Current Limitation | Practical Impact | Possible Future Improvement |
+| :--- | :--- | :--- |
+| **No OCR for Scanned PDFs** | Image-only or scanned PDF resumes are detected and rejected with an explicit message. | Integrate an OCR pipeline (e.g., Tesseract or vision-based extraction) for image PDFs. |
+| **OpenAI API Cost & Dependency** | Live LLM, embedding, Whisper STT, and TTS features require a funded `OPENAI_API_KEY` and incur per-token/per-minute usage costs. | Add configurable local/open-weights fallback models or response caching for repeated static prompts. |
+| **No User Authentication (JWT/OAuth)** | Candidate isolation uses client-supplied `candidate_session_id` checks (`403` on mismatch on Phase 5–17 routes); older Phase 2–4 routes lack `403` enforcement. | Add OAuth2/JWT authentication and enforce user ownership uniformly across every API router. |
+| **Amplitude-Based Avatar Lip-Sync** | The SVG AI Avatar animates mouth openness from Web Audio API volume rather than phoneme-level visemes. | Integrate phoneme/viseme timestamps if a TTS provider with viseme metadata is adopted. |
+| **WebRTC Requires TURN in Restrictive Networks** | Public STUN (`stun.l.google.com:19302`) may fail behind strict university/corporate NATs or firewalls. | Provision a dedicated TURN server (`WEBRTC_TURN_URL`) and test over HTTPS in the target deployment environment. |
+| **Internal Practice Benchmarks Only** | Phase 15 benchmarks reflect configurable internal expectations, not verified company hiring thresholds. | Allow verified institutional or mentor-calibrated rubric imports if needed. |
+| **No Live Code Execution Sandbox** | Coding answers are evaluated semantically by the LLM rather than compiled and executed against hidden unit tests. | Integrate an isolated code-runner sandbox (e.g., containerized execution) for Coding rounds. |
+
+---
+
+## 10. Future Scope
+
+| Planned Enhancement | Target Value | Status |
+| :--- | :--- | :--- |
+| **OAuth2 / JWT Authentication** | True multi-device accounts and uniform `401`/`403` protection across all endpoints (including Phase 2–4 routes). | `Planned` |
+| **Sandboxed Code Execution** | Run candidate code against real test cases and measure actual runtime/memory in Coding interviews. | `Planned` |
+| **OCR Resume Pipeline** | Support scanned/image-based PDF resumes seamlessly. | `Planned` |
+| **Dedicated TURN Infrastructure & HTTPS Verification** | Reliable peer-to-peer WebRTC Video interviews across restrictive campus and corporate networks. | `Planned` |
+| **Phoneme-Level Avatar Lip-Sync** | Higher visual realism during Voice and Video interviews. | `Planned` |
+
+---
+
+## 11. Database Architecture
+
+PostgreSQL stores **25 SQLAlchemy models** initialized safely on startup via `init_db()` (`backend/app/database/init_db.py`):
+- **Resume & JD:** `resumes`, `job_description_analyses`
+- **Questions & Sessions:** `question_sets`, `generated_questions`, `interview_sessions`, `interview_messages`, `interview_answers`, `interview_session_events`
+- **Evaluation, Adaptive & Follow-Ups:** `answer_evaluations`, `adaptive_difficulty_states`, `adaptive_decisions`, `followup_questions`, `followup_answers`
+- **Voice & Video:** `voice_turns`, `video_session_connections`
+- **Recording & Transcripts:** `interview_recordings`, `interview_transcripts`
+- **Analytics & Benchmarking:** `analytics_snapshots`, `preparation_roadmap_items`, `simulation_benchmarks`
+- **Personalization & Planning:** `candidate_personalization_profiles`, `personalization_memories`, `topic_retention_states`, `preparation_plans`, `preparation_plan_tasks`
+
+---
+
+## 12. Local Setup & Installation (Windows / VS Code)
 
 ### Prerequisites
 - Python 3.11+ (tested on Python 3.14)
@@ -170,21 +315,26 @@ Terminal 2 (Streamlit Frontend):
 
 ---
 
-## 8. Running Tests
+## 13. Running Tests
 
 Run all non-live regression tests (requires local PostgreSQL running; skips live OpenAI API calls):
 ```powershell
 .venv\Scripts\pytest.exe -v -k "not test_live_"
 ```
 
-Run a specific phase test suite (e.g., Phase 15 Benchmarking + UI `AppTest`):
+Run a specific phase test suite (e.g., Phase 17 Personalization + UI `AppTest`):
 ```powershell
-.venv\Scripts\pytest.exe tests\test_benchmarking.py -v -s
+.venv\Scripts\pytest.exe tests\test_personalization.py -v -s
+```
+
+Run live OpenAI integration tests (requires a funded `OPENAI_API_KEY` in `.env`):
+```powershell
+.venv\Scripts\pytest.exe -v -k "test_live_"
 ```
 
 ---
 
-## 9. Deployment Guide & Production Considerations
+## 14. Deployment Guide & Production Considerations
 
 MockSarthi is a **multi-service application** and cannot be deployed as a single standalone Streamlit script. Production deployment requires:
 
@@ -212,33 +362,16 @@ MockSarthi is a **multi-service application** and cannot be deployed as a single
 
 ---
 
-## 10. Privacy & Security Notes
+## 15. Privacy & Security
 
 - `.env`, `.streamlit/secrets.toml`, `.venv/`, and `storage/` are excluded via `.gitignore`.
 - `OPENAI_API_KEY` and database credentials are never exposed to the frontend.
 - Recording and transcript persistence require separate, non-preselected explicit user consent.
 - Recordings are stored outside public static directories and accessed via short-lived signed tokens (`RECORDING_SIGNED_URL_TTL_SECONDS`).
-- Session and resource endpoints enforce `candidate_session_id` ownership isolation (`403 Forbidden` on mismatch).
+- Phase 5–17 session and resource endpoints enforce `candidate_session_id` ownership isolation (`403 Forbidden` on mismatch).
 
 ---
 
-## 11. Known Limitations & Future Improvements
-
-### Known Limitations
-- **Scanned PDFs:** PyMuPDF supports text-based PDFs only; scanned image-only PDFs are detected and rejected because OCR is not implemented.
-- **Audio/Video Recording Scope:** Browser `MediaRecorder` captures candidate audio/video streams cleanly; combined server-side mixing of AI TTS + candidate video is subject to browser `MediaStream` capabilities.
-- **Avatar Lip-Sync:** The SVG AI Avatar uses Web Audio API amplitude-driven mouth movement rather than phoneme-level viseme lip-sync.
-- **Internal Practice Benchmarks:** Phase 15 benchmark bands are configurable internal practice baselines and do not represent verified external employer hiring thresholds.
-- **Authentication:** Candidate isolation currently uses browser/client `candidate_session_id` ownership checks rather than full OAuth/JWT user accounts.
-
-### Future Improvements
-- Full user authentication (OAuth2 / JWT) and multi-device profile sync.
-- Dedicated TURN server provisioning and end-to-end production WebRTC load testing.
-- OCR pipeline for scanned resumes.
-- Code execution sandbox for live coding interviews.
-
----
-
-## 12. Screenshots
+## 16. Screenshots
 
 *No static screenshot images are currently committed in this repository. All UI panels can be launched locally using the Run instructions above.*
