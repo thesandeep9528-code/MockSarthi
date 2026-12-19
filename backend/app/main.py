@@ -35,11 +35,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
+    is_prod = settings.app_env.strip().lower() in {"prod", "production"}
     app = FastAPI(
         title=f"{settings.app_name} API",
         description="Backend API for MockSarthi — Your AI Interview Companion",
-        version="0.1.0",
+        version="1.0.0",
         debug=settings.debug,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
         lifespan=lifespan,
     )
 

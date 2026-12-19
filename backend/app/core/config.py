@@ -194,10 +194,14 @@ def get_settings() -> Settings:
     """Load environment variables from .env (if present) and return cached Settings."""
     load_dotenv(dotenv_path=ENV_FILE, override=False)
 
+    app_env = os.getenv("APP_ENV", "development").strip()
+    is_prod = app_env.lower() in {"prod", "production"}
+    debug = False if is_prod else _parse_bool(os.getenv("DEBUG"), default=True)
+
     return Settings(
         app_name=os.getenv("APP_NAME", "MockSarthi"),
-        app_env=os.getenv("APP_ENV", "development"),
-        debug=_parse_bool(os.getenv("DEBUG"), default=True),
+        app_env=app_env,
+        debug=debug,
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         backend_host=os.getenv("BACKEND_HOST", "127.0.0.1"),
         backend_port=int(os.getenv("BACKEND_PORT", "8000")),
