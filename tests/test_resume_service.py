@@ -112,3 +112,47 @@ def test_upload_endpoint_rejects_invalid_and_image_only_pdfs(client: TestClient)
     )
     assert ocr_resp.status_code == 422
     assert "OCR support is not available yet" in ocr_resp.json()["detail"]
+
+
+def test_vision_ocr_fallback_for_image_only_pdf(monkeypatch) -> None:
+    """Verify scanned/image-only PDFs automatically fall back to Vision OCR."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    # Draw a rectangle + insert a tiny PNG pixmap so the page is visually non-blank with 0 text
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 120, 40), 0)
+    pix.set_rect(pix.irect, (200, 200, 200))
+    page.insert_image(pymupdf.Rect(50, 50, 170, 90), pixmap=pix)
+    image_pdf_bytes = doc.tobytes()
+    doc.close()
+
+    from backend.app.services.resume_service import extract_text_via_openai_vision_ocr
+
+    class _FakeChoice:
+        def __init__(self, text: str) -> None:
+            self.message = SimpleNamespace(content=text)
+
+    class _FakeResp:
+        def __init__(self, text: str) -> None:
+            self.choices = [_FakeChoice(text)]
+
+    fake_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **kwargs: _FakeResp(
+                    "Sandeep Kumar\nSkills: Python, FastAPI, PostgreSQL, Machine Learning, SQL\n"
+                    "Project: MockSarthi AI Interview Companion built with FastAPI and Streamlit."
+                )
+            )
+        )
+    )
+    settings = Settings(openai_api_key="sk-test-valid")
+    res = extract_text_via_openai_vision_ocr(
+        file_bytes=image_pdf_bytes,
+        settings=settings,
+        client=fake_client,
+        min_text_chars=80,
+    )
+    assert res.page_count == 1
+    assert res.total_chars >= 80
+    assert "[Page 1 (OCR)]" in res.combined_text
+    assert "FastAPI" in res.combined_text

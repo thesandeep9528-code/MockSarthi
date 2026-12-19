@@ -1,5 +1,6 @@
 """PDF validation, secure storage, and PyMuPDF text extraction service."""
 
+import base64
 import hashlib
 import re
 from dataclasses import dataclass
@@ -100,6 +101,7 @@ def extract_text_from_pdf(
         pages: list[ExtractedPage] = []
         page_blocks: list[str] = []
         any_images = False
+        any_drawings = False
         non_empty_pages = 0
 
         for idx in range(doc.page_count):
@@ -111,6 +113,8 @@ def extract_text_from_pdf(
             has_images = len(page.get_images(full=False)) > 0
             if has_images:
                 any_images = True
+            if not any_drawings and len(page.get_drawings()) > 0:
+                any_drawings = True
 
             char_count = len(cleaned_text)
             if char_count > 0:
@@ -131,13 +135,17 @@ def extract_text_from_pdf(
 
         if total_chars < min_text_chars:
             if any_images or total_chars == 0:
-                raise ResumeExtractionError(
+                err = ResumeExtractionError(
                     "No sufficient extractable text was found in this PDF. "
                     "Scanned or image-only PDFs are not supported because OCR support is not available yet."
                 )
-            raise ResumeExtractionError(
+                setattr(err, "ocr_eligible", bool(any_images or any_drawings))
+                raise err
+            err = ResumeExtractionError(
                 "The uploaded PDF does not contain enough extractable text for resume analysis."
             )
+            setattr(err, "ocr_eligible", bool(any_images or any_drawings))
+            raise err
 
         return PDFExtractionResult(
             page_count=doc.page_count,
@@ -146,6 +154,26 @@ def extract_text_from_pdf(
             pages=pages,
             combined_text=combined_text,
         )
+    finally:
+        doc.close()
+
+
+def render_pdf_pages_as_png_base64(
+    file_bytes: bytes,
+    max_pages: int = 5,
+    dpi: int = 180,
+) -> list[tuple[int, str]]:
+    """Render PDF pages to base64-encoded PNGs for Vision OCR fallback."""
+    doc = pymupdf.open(stream=file_bytes, filetype="pdf")
+    try:
+        rendered: list[tuple[int, str]] = []
+        limit = min(doc.page_count, max_pages)
+        for idx in range(limit):
+            page = doc.load_page(idx)
+            pix = page.get_pixmap(dpi=dpi)
+            b64 = base64.b64encode(pix.tobytes("png")).decode("ascii")
+            rendered.append((idx + 1, b64))
+        return rendered
     finally:
         doc.close()
 

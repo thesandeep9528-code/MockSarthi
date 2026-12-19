@@ -17,6 +17,7 @@ from backend.app.core.exceptions import (
     DatabaseConnectionError,
     LLMServiceError,
     MockSarthiError,
+    ResumeExtractionError,
 )
 from backend.app.core.logging import get_logger
 from backend.app.models.resume import ResumeRecord
@@ -30,14 +31,104 @@ from backend.app.schemas.resume import (
     ResumeSummaryResponse,
 )
 from backend.app.services.pdf_service import (
+    ExtractedPage,
+    PDFExtractionResult,
     compute_sha256,
     extract_text_from_pdf,
+    render_pdf_pages_as_png_base64,
     sanitize_filename,
     save_pdf_securely,
     validate_pdf_upload,
 )
 
 logger = get_logger("services.resume")
+
+
+def extract_text_via_openai_vision_ocr(
+    file_bytes: bytes,
+    settings: Settings,
+    client: Optional[OpenAI] = None,
+    min_text_chars: int = 80,
+) -> PDFExtractionResult:
+    """Fallback Vision OCR for scanned/image-only PDFs using PyMuPDF page renders + OpenAI Vision."""
+    if client is None and not settings.is_openai_configured:
+        raise ConfigurationError(
+            "OpenAI API key is required for OCR on scanned/image-only PDFs."
+        )
+
+    rendered_pages = render_pdf_pages_as_png_base64(file_bytes, max_pages=5, dpi=180)
+    if not rendered_pages:
+        raise ResumeExtractionError("The uploaded PDF contains zero pages.")
+
+    active_client = client or OpenAI(api_key=settings.openai_api_key)
+    pages: list[ExtractedPage] = []
+    page_blocks: list[str] = []
+    non_empty_pages = 0
+
+    for page_num, b64_png in rendered_pages:
+        try:
+            response = active_client.chat.completions.create(
+                model=settings.openai_model,
+                temperature=0.0,
+                max_tokens=2048,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are an exact OCR transcription engine. Transcribe all visible text from "
+                            "the resume page image verbatim, preserving headings, bullet points, dates, "
+                            "skills, and URLs. Do not invent, summarize, or add commentary."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": f"Transcribe all visible text on resume page {page_num}."},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/png;base64,{b64_png}", "detail": "high"},
+                            },
+                        ],
+                    },
+                ],
+            )
+        except openai.OpenAIError as exc:
+            logger.error("OpenAI Vision OCR failed on page %d: %s", page_num, exc.__class__.__name__)
+            raise LLMServiceError(
+                "Vision OCR failed while reading the scanned PDF. Please retry.",
+                status_code=502,
+            ) from exc
+
+        raw_text = (response.choices[0].message.content or "").strip()
+        cleaned = "\n".join(line.strip() for line in raw_text.splitlines() if line.strip())
+        char_count = len(cleaned)
+        if char_count > 0:
+            non_empty_pages += 1
+            page_blocks.append(f"[Page {page_num} (OCR)]\n{cleaned}")
+        pages.append(
+            ExtractedPage(
+                page_number=page_num,
+                text=cleaned,
+                char_count=char_count,
+                has_images=True,
+            )
+        )
+
+    combined_text = "\n\n".join(page_blocks)
+    total_chars = sum(p.char_count for p in pages)
+    if total_chars < min_text_chars:
+        raise ResumeExtractionError(
+            "Vision OCR could not extract sufficient text from this PDF. Please upload a clearer PDF."
+        )
+
+    logger.info("Vision OCR extracted %d chars across %d page(s).", total_chars, len(rendered_pages))
+    return PDFExtractionResult(
+        page_count=len(rendered_pages),
+        non_empty_pages=non_empty_pages,
+        total_chars=total_chars,
+        pages=pages,
+        combined_text=combined_text,
+    )
 
 
 def analyze_text_with_openai(
@@ -196,10 +287,24 @@ def process_resume_upload(
         file_bytes=file_bytes,
         max_size_mb=settings.max_resume_file_size_mb,
     )
-    extraction = extract_text_from_pdf(
-        file_bytes=file_bytes,
-        min_text_chars=settings.min_resume_text_chars,
-    )
+    try:
+        extraction = extract_text_from_pdf(
+            file_bytes=file_bytes,
+            min_text_chars=settings.min_resume_text_chars,
+        )
+    except ResumeExtractionError as exc:
+        if getattr(exc, "ocr_eligible", False) and (
+            openai_client is not None or settings.is_openai_configured
+        ):
+            logger.info("Text extraction insufficient; falling back to OpenAI Vision OCR.")
+            extraction = extract_text_via_openai_vision_ocr(
+                file_bytes=file_bytes,
+                settings=settings,
+                client=openai_client,
+                min_text_chars=settings.min_resume_text_chars,
+            )
+        else:
+            raise
 
     file_sha256 = compute_sha256(file_bytes)
     resume_id = str(uuid.uuid4())
