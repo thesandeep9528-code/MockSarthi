@@ -37,15 +37,15 @@ Students preparing for internships and entry-level engineering roles often rely 
 
 ### How Generative AI & Three Interview Modes Work Together
 MockSarthi pairs **deterministic Python state management** with **OpenAI structured LLM outputs, embeddings, Whisper STT, and TTS** behind a **single Shared AI Interview Engine** across three communication modes:
-- **Text Mode:** Chat-style interface with server-side timer, pause/resume, and Simulation vs. Practice feedback visibility.
-- **Voice Mode:** Browser microphone capture, OpenAI Whisper speech-to-text (English & Hinglish support), and OpenAI text-to-speech interviewer responses.
-- **Video Mode:** Two-person browser call layout using WebRTC peer connections, live candidate webcam, and a switchable AI Avatar / real-time Voice Visualizer panel.
+- 💬 **Text Mode:** Chat-style interface with server-side timer, pause/resume, and Simulation vs. Practice feedback visibility.
+- 🎙️ **Voice Mode:** Browser microphone capture, OpenAI Whisper speech-to-text (English & Hinglish support), and OpenAI text-to-speech interviewer responses.
+- 🎥 **Video Mode:** Two-person browser call layout using WebRTC peer connections, live candidate webcam, and a switchable AI Avatar / real-time Voice Visualizer panel.
 
 ---
 
 ## 2. Key Features
 
-> **Status Legend:** `Implemented` = Verified end-to-end in backend/UI tests (live OpenAI calls require `OPENAI_API_KEY`) · `Partially Implemented` = Core logic verified, live external/browser/auth scope limited · `Planned` = Future roadmap.
+> **Status Legend:** ✅ `Implemented` = Verified end-to-end in backend/UI tests (live OpenAI calls require `OPENAI_API_KEY`) · 🟡 `Partially Implemented` = Core logic verified, live external/browser/auth scope limited · 🗓️ `Planned` = Future roadmap.
 
 | Feature | Description | How It Works / Value Provided | Status |
 | :--- | :--- | :--- | :--- |
@@ -125,7 +125,7 @@ flowchart TB
     MediaSvc --> PG
 ```
 
-### Architecture Component Summary
+### 🧩 Architecture Component Summary
 
 | Layer | Responsibility | Key Modules |
 | :--- | :--- | :--- |
@@ -200,7 +200,7 @@ flowchart TB
 
 ## 8. Evaluation & Performance
 
-### Table A — Candidate Answer Evaluation Criteria
+### 📊 Table A — Candidate Answer Evaluation Criteria
 
 | Dimension | What MockSarthi Evaluates | Applicability |
 | :--- | :--- | :--- |
@@ -211,7 +211,7 @@ flowchart TB
 | **Communication Clarity** | Structure, coherence, and STAR completeness (`Situation`, `Task`, `Action`, `Result`) for behavioral answers. | All categories (STAR fields populated for HR/Behavioral). |
 | **Speaking Delivery** | Speaking pace (WPM), filler word rate, and long pauses from STT timing metadata. | **Voice and Video modes only** (Text answers never receive speaking-delivery scores). |
 
-### Table B — Project Evaluation & Benchmarking Status
+### 🧪 Table B — Project Evaluation & Benchmarking Status
 
 > In accordance with strict accuracy standards, **no synthetic accuracy percentages or latency numbers are fabricated**. Automated non-live regression tests (`74 passed, 8 deselected` via `pytest -v -k "not test_live_"`) verify deterministic logic, schemas, DB persistence, API contracts, JS syntax, and Streamlit `AppTest` UI flows.
 
@@ -268,7 +268,7 @@ PostgreSQL stores **25 SQLAlchemy models** initialized safely on startup via `in
 
 ## 12. Local Setup & Installation (Windows / VS Code)
 
-### Prerequisites
+### ⚙️ Prerequisites
 - Python 3.11+ (tested on Python 3.14)
 - PostgreSQL 15+ running locally
 - An OpenAI API key (required for live LLM, embedding, STT, and TTS features)
