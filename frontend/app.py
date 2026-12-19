@@ -7,6 +7,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from frontend.components.analytics_panel import render_analytics_panel
+from frontend.components.hiring_drive_panel import render_hiring_drive_panel
 from frontend.components.interview_panel import render_interview_panel
 from frontend.components.jd_panel import render_jd_panel
 from frontend.components.question_panel import render_question_panel
@@ -26,5 +27,6 @@ render_status_panel(BACKEND_URL)
 render_resume_panel(BACKEND_URL)
 render_jd_panel(BACKEND_URL)
 render_question_panel(BACKEND_URL)
+render_hiring_drive_panel(BACKEND_URL)
 render_interview_panel(BACKEND_URL)
 render_analytics_panel(BACKEND_URL)

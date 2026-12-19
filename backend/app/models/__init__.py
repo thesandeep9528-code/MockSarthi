@@ -11,6 +11,7 @@ from backend.app.models.analytics import (
 from backend.app.models.benchmark import SimulationBenchmarkRecord
 from backend.app.models.evaluation import AnswerEvaluationRecord
 from backend.app.models.followup import FollowUpAnswerRecord, FollowUpQuestionRecord
+from backend.app.models.hiring_drive import HiringDriveRecord, HiringRoundRecord
 from backend.app.models.interview import (
     InterviewAnswerRecord,
     InterviewMessageRecord,
@@ -57,4 +58,6 @@ __all__ = [
     "TopicRetentionRecord",
     "PreparationPlanRecord",
     "PreparationPlanTaskRecord",
+    "HiringDriveRecord",
+    "HiringRoundRecord",
 ]
