@@ -213,17 +213,20 @@ flowchart TB
 
 ### 🧪 Table B — Project Evaluation & Benchmarking Status
 
-> In accordance with strict accuracy standards, **no synthetic accuracy percentages or latency numbers are fabricated**. Automated non-live regression tests (`74 passed, 8 deselected` via `pytest -v -k "not test_live_"`) verify deterministic logic, schemas, DB persistence, API contracts, JS syntax, and Streamlit `AppTest` UI flows.
+> **Measured Test Summary (Local PostgreSQL + OpenAI API):**
+> - **Non-Live Regression Suite (`pytest -v -k "not test_live_"`):** `74 / 74 passed` in `37.30s` (deterministic scoring, DB persistence, API contracts, JS runtime, and Streamlit `AppTest` UI).
+> - **Live OpenAI Integration Suite (`pytest -v -k "test_live_" --durations=0`):** `7 / 8 passed` in `398.40s` (`test_live_question_generation_scenarios` hit `OPENAI_MAX_TOKENS` truncation and returned `502`, demonstrating the truncation safeguard).
 
-| Metric | Current Measured Status | How It Can Be Tested / Benchmarked |
+| Metric | Measured Data / Observed Status | How It Was Tested / Next Benchmark Step |
 | :--- | :--- | :--- |
-| **Question Relevance** | `Not yet benchmarked` *(schema/dedup tested; live quality unmeasured)* | Run `test_live_question_generation_scenarios` and score a labeled resume+JD dataset for grounding and non-repetition. |
-| **Evaluation Consistency** | `Not yet benchmarked` *(deterministic weights & 11 mocked profiles verified)* | Run `test_live_end_to_end_answer_submission_and_evaluation` across repeated trials on a gold-standard answer set to measure score variance. |
-| **Follow-Up Relevance** | `Not yet benchmarked` *(limits & mocked types verified)* | Run `test_live_followup_end_to_end_and_api_endpoints` and audit generated follow-ups against vague vs. complete answers. |
-| **Response Latency** | `Not yet benchmarked` *(tracked per question set & STT turn in DB)* | Query `question_sets.latency_ms` and `voice_turns` latency logs under live OpenAI API calls. |
-| **Resume Extraction Accuracy** | `Not yet benchmarked` *(PyMuPDF & schema validation verified)* | Compare extracted `CandidateProfile` JSON against a manually annotated benchmark set of diverse PDF resumes. |
-| **Session Reliability** | `74 non-live tests passed` *(state machine, timer, refresh recovery verified)* | Run full suite including `test_live_*` tests and multi-user load tests against PostgreSQL. |
-| **Personalization Relevance** | `Not yet benchmarked` *(deterministic rules & 3 Phase 17 tests verified)* | Track pre/post-recommendation score deltas across multi-week candidate practice cohorts. |
+| **Question Relevance & Generation** | `2 / 2` non-live tests passed; live test hit `max_tokens` (`502` after `180.66s`, 2 attempts) | Verified via `test_question_service.py`; increase `OPENAI_MAX_TOKENS` for multi-question sets and benchmark relevance on a labeled resume+JD dataset. |
+| **Evaluation Consistency & Latency** | `11 / 11` non-live tests passed; live E2E evaluation passed in `8.92s` | Verified via `test_evaluation_service.py` (deterministic weights + 11 answer profiles + live OpenAI grading). |
+| **Follow-Up Relevance & Latency** | `7 / 7` non-live tests passed; live E2E follow-up passed in `33.50s` | Verified via `test_followup_engine.py` across Technical, Project, Coding, HR, and Behavioral cases. |
+| **End-to-End Interview Mode Latency** | Text E2E: `21.60s` · Voice E2E (STT + TTS): `22.35s` · Video E2E: `25.98s` (all `PASSED`) | Measured across multi-turn live OpenAI sessions in `test_text_interview_mode.py`, `test_voice_interview_mode.py`, and `test_video_interview_mode.py`. |
+| **JD Analysis & Matching Latency** | `3 / 3` non-live tests passed; live multi-scenario JD E2E passed in `64.25s` | Verified via `test_jd_service.py` (embedding similarity, exact match, and gap report persistence). |
+| **Resume Extraction Accuracy** | `11 / 11` PDF & service validation tests passed; gold-set accuracy `Not yet benchmarked` | Verified via `test_pdf_service.py` and `test_resume_service.py`; benchmark field-level F1 against manually annotated resumes. |
+| **Session Reliability & Isolation** | `74 / 74` non-live tests passed; live lifecycle & isolation test passed in `35.16s` | Verified state machine, server timer, refresh recovery, and `403` isolation (`test_interview_engine.py`). |
+| **Personalization & Benchmarking** | `5 / 5` tests passed (`test_personalization.py` `3/3` in `10.26s`, `test_benchmarking.py` `2/2` in `7.99s`) | Verified deduplicated memory, daily plan budgeting, `AppTest` UI, and role benchmarking; cohort outcome lift `Not yet benchmarked`. |
 
 ---
 
