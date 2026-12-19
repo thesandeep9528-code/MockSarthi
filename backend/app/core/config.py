@@ -150,6 +150,15 @@ class Settings(BaseModel):
     recording_s3_access_key_id: Optional[str] = Field(default=None)
     recording_s3_secret_access_key: Optional[str] = Field(default=None)
 
+    # Advanced Performance Analytics & Readiness Settings (Phase 14)
+    analytics_methodology_version: str = Field(default="14.0")
+    analytics_min_answers_per_category: int = Field(default=2)
+    analytics_min_sessions_for_readiness: int = Field(default=2)
+    analytics_min_answers_for_readiness: int = Field(default=4)
+    analytics_min_mistake_occurrences: int = Field(default=2)
+    readiness_ready_threshold: float = Field(default=78.0)
+    readiness_developing_threshold: float = Field(default=62.0)
+
     @property
     def database_url(self) -> str:
         """Return the SQLAlchemy PostgreSQL connection URL."""
@@ -290,4 +299,11 @@ def get_settings() -> Settings:
         recording_s3_endpoint_url=os.getenv("RECORDING_S3_ENDPOINT_URL") or None,
         recording_s3_access_key_id=os.getenv("RECORDING_S3_ACCESS_KEY_ID") or None,
         recording_s3_secret_access_key=os.getenv("RECORDING_S3_SECRET_ACCESS_KEY") or None,
+        analytics_methodology_version=os.getenv("ANALYTICS_METHODOLOGY_VERSION", "14.0").strip(),
+        analytics_min_answers_per_category=int(os.getenv("ANALYTICS_MIN_ANSWERS_PER_CATEGORY", "2")),
+        analytics_min_sessions_for_readiness=int(os.getenv("ANALYTICS_MIN_SESSIONS_FOR_READINESS", "2")),
+        analytics_min_answers_for_readiness=int(os.getenv("ANALYTICS_MIN_ANSWERS_FOR_READINESS", "4")),
+        analytics_min_mistake_occurrences=int(os.getenv("ANALYTICS_MIN_MISTAKE_OCCURRENCES", "2")),
+        readiness_ready_threshold=float(os.getenv("READINESS_READY_THRESHOLD", "78.0")),
+        readiness_developing_threshold=float(os.getenv("READINESS_DEVELOPING_THRESHOLD", "62.0")),
     )

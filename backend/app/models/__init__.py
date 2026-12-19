@@ -4,6 +4,10 @@ from backend.app.models.adaptive import (
     AdaptiveDecisionRecord,
     AdaptiveDifficultyStateRecord,
 )
+from backend.app.models.analytics import (
+    AnalyticsSnapshotRecord,
+    PreparationRoadmapItemRecord,
+)
 from backend.app.models.evaluation import AnswerEvaluationRecord
 from backend.app.models.followup import FollowUpAnswerRecord, FollowUpQuestionRecord
 from backend.app.models.interview import (
@@ -37,4 +41,6 @@ __all__ = [
     "VideoSessionConnectionRecord",
     "InterviewRecordingRecord",
     "InterviewTranscriptRecord",
+    "AnalyticsSnapshotRecord",
+    "PreparationRoadmapItemRecord",
 ]
