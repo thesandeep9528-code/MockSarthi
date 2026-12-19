@@ -9,7 +9,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from backend.app.core.config import Settings
+from backend.app.core.config import Settings, get_settings
 from backend.app.core.exceptions import (
     DatabaseConnectionError,
     InterviewStateError,
@@ -1052,6 +1052,10 @@ def pause_interview(db: Session, session_id: str) -> InterviewSessionResponse:
         _record_event(db, session_id=record.id, event_type="INTERVIEW_PAUSED")
         db.commit()
         db.refresh(record)
+        if record.status == "COMPLETED":
+            from backend.app.services.personalization_service import on_interview_completed
+
+            on_interview_completed(db, get_settings(), record)
         return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
@@ -1072,6 +1076,10 @@ def resume_interview(db: Session, session_id: str) -> InterviewSessionResponse:
         _record_event(db, session_id=record.id, event_type="INTERVIEW_RESUMED")
         db.commit()
         db.refresh(record)
+        if record.status == "COMPLETED":
+            from backend.app.services.personalization_service import on_interview_completed
+
+            on_interview_completed(db, get_settings(), record)
         return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()
@@ -1111,6 +1119,10 @@ def end_interview(
             logger.warning("Auto-stop recording hook failed safely for session=%s: %s", record.id, rec_exc)
         db.commit()
         db.refresh(record)
+        if record.status == "COMPLETED":
+            from backend.app.services.personalization_service import on_interview_completed
+
+            on_interview_completed(db, get_settings(), record)
         return _to_session_response(db, record)
     except SQLAlchemyError as exc:
         db.rollback()

@@ -201,3 +201,103 @@ def render_analytics_panel(backend_url: str) -> None:
                             st.error(str(exc))
         else:
             st.caption("No roadmap items generated yet.")
+
+    _render_personalization_section(backend_url, candidate_session_id, role_filter)
+
+
+def _render_personalization_section(
+    backend_url: str,
+    candidate_session_id: str,
+    role_filter: str,
+) -> None:
+    """Compact Phase 17 Personalization, Next Practice, Daily Plan & Retention section."""
+    st.divider()
+    st.subheader("Personalization & Continuous Learning (Phase 17)")
+    p_base = f"{backend_url.rstrip('/')}/api/v1/personalization"
+    p_params: dict[str, Any] = {"candidate_session_id": candidate_session_id}
+    if role_filter.strip():
+        p_params["target_role"] = role_filter.strip()
+
+    ok_p, prof = _get_json(f"{p_base}/profile", p_params)
+    if not ok_p or not isinstance(prof, dict):
+        st.caption(f"Personalization profile unavailable: {prof}")
+        return
+
+    # A. My Preparation Profile & E. Interview Suggestions
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**My Preparation Profile**")
+        st.write(
+            f"- **Target Role:** {prof.get('target_role') or 'Not specified'}\n"
+            f"- **Strongest Skills:** {', '.join(prof.get('strongest_topics') or ['Insufficient evidence'])}\n"
+            f"- **Weakest Skills:** {', '.join(prof.get('weakest_topics') or ['Insufficient evidence'])}\n"
+            f"- **Improving Topics:** {', '.join(prof.get('improving_topics') or ['Insufficient evidence'])}"
+        )
+    with c2:
+        sug = prof.get("interview_suggestions") or {}
+        st.markdown("**Personalized Interview Suggestions**")
+        st.write(
+            f"- **Recommended Type:** {sug.get('recommended_interview_type', 'Mixed Technical + HR Interview')}\n"
+            f"- **Recommended Difficulty:** {sug.get('recommended_difficulty', 'Adaptive')}\n"
+            f"- **Categories:** {', '.join(sug.get('recommended_categories') or ['Technical'])}\n"
+            f"- **Why:** {sug.get('rationale', '')}"
+        )
+
+    # B. Recommended Next Practice
+    ok_rec, recs = _get_json(f"{p_base}/recommendations", p_params)
+    if ok_rec and isinstance(recs, list) and recs:
+        with st.expander("Recommended Next Practice", expanded=False):
+            for r in recs[:4]:
+                st.write(
+                    f"- **[{r['priority']}] {r['topic']}** — {r['recommended_activity']} "
+                    f"({r['suggested_difficulty']}, ~{r['estimated_practice_minutes']}m): {r['reason']}"
+                )
+
+    # C. Daily Preparation Plan
+    with st.expander("Daily Preparation Plan", expanded=False):
+        pc1, pc2, pc3 = st.columns(3)
+        with pc1:
+            daily_mins = st.number_input("Daily Minutes", min_value=15, max_value=240, value=45, step=15, key="p17_daily_mins")
+        with pc2:
+            pref_dur = st.number_input("Session Minutes", min_value=10, max_value=90, value=20, step=5, key="p17_pref_dur")
+        with pc3:
+            focus = st.text_input("Focus", value="Weaknesses & Role Readiness", key="p17_focus")
+
+        if st.button("Generate / Update Daily Plan", key="p17_gen_plan"):
+            try:
+                resp = httpx.post(
+                    f"{p_base}/plan",
+                    json={
+                        "candidate_session_id": candidate_session_id,
+                        "target_role": prof.get("target_role") or "Software Developer",
+                        "daily_minutes": int(daily_mins),
+                        "preferred_duration_minutes": int(pref_dur),
+                        "preparation_focus": focus.strip() or "Balanced",
+                    },
+                    timeout=15.0,
+                )
+                if resp.status_code < 400:
+                    st.rerun()
+                else:
+                    st.error(resp.text)
+            except Exception as exc:
+                st.error(str(exc))
+
+        ok_pl, plan = _get_json(f"{p_base}/plan", {"candidate_session_id": candidate_session_id})
+        if ok_pl and isinstance(plan, dict) and plan.get("tasks"):
+            st.caption(f"Planned: {plan.get('total_planned_minutes', 0)}/{plan.get('daily_minutes', 0)} mins")
+            for t in plan["tasks"]:
+                st.write(
+                    f"- **{t['topic']}** ({t['activity_type']}, {t['estimated_minutes']}m, `{t['completion_status']}`)"
+                )
+
+    # D. Learning Progress & Knowledge Retention
+    ok_lh, lh = _get_json(f"{p_base}/learning-history", {"candidate_session_id": candidate_session_id})
+    if ok_lh and isinstance(lh, dict) and lh.get("topics"):
+        with st.expander("Learning Progress & Topic Retention", expanded=False):
+            for top in lh["topics"][:8]:
+                sc = f"{top['latest_score']:.1f}/100" if top.get("latest_score") is not None else "N/A"
+                st.write(
+                    f"- **{top['topic_name']}** ({top['category']}): `{top['retention_status']}` | "
+                    f"Latest: {sc} ({top['attempt_count']} attempt(s))"
+                )

@@ -484,6 +484,17 @@ def generate_question_set(
         raise DatabaseConnectionError("Failed to persist question set metadata to PostgreSQL.") from exc
 
     try:
+        from backend.app.services.personalization_service import get_question_personalization_context
+
+        personalization_ctx = get_question_personalization_context(
+            db=db,
+            candidate_session_id=request.candidate_session_id,
+            target_role=target_role,
+        )
+    except Exception:
+        personalization_ctx = None
+
+    try:
         system_prompt, user_prompt = build_question_generation_prompts(
             category=request.category,
             difficulty=request.difficulty,
@@ -493,6 +504,7 @@ def generate_question_set(
             candidate_context=candidate_context,
             jd_context=jd_context,
             distribution_plan=distribution_plan,
+            personalization_context=personalization_ctx,
         )
         llm_output, token_usage, latency_ms = _call_openai_for_questions(
             system_prompt=system_prompt,

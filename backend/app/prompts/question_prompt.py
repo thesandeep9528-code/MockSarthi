@@ -79,6 +79,7 @@ def build_question_generation_prompts(
     candidate_context: dict[str, Any],
     jd_context: dict[str, Any] | None,
     distribution_plan: dict[str, Any],
+    personalization_context: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Return (system_prompt, user_prompt) tailored to the selected category and difficulty."""
     category_guide = CATEGORY_PROMPT_GUIDES[category]
@@ -102,6 +103,8 @@ def build_question_generation_prompts(
         "candidate_resume_context": candidate_context,
         "job_description_context": jd_context,
     }
+    if personalization_context:
+        user_payload["personalization_context"] = personalization_context
 
     user_prompt = (
         f"Generate exactly {question_count} unique, high-quality {category} interview question(s) "

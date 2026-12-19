@@ -18,6 +18,13 @@ from backend.app.models.interview import (
     InterviewSessionRecord,
 )
 from backend.app.models.job_description import JobDescriptionAnalysisRecord
+from backend.app.models.personalization import (
+    CandidatePersonalizationProfileRecord,
+    PersonalizationMemoryRecord,
+    PreparationPlanRecord,
+    PreparationPlanTaskRecord,
+    TopicRetentionRecord,
+)
 from backend.app.models.question import GeneratedQuestionRecord, QuestionSetRecord
 from backend.app.models.recording import InterviewRecordingRecord, InterviewTranscriptRecord
 from backend.app.models.resume import ResumeRecord
@@ -45,4 +52,9 @@ __all__ = [
     "AnalyticsSnapshotRecord",
     "PreparationRoadmapItemRecord",
     "SimulationBenchmarkRecord",
+    "CandidatePersonalizationProfileRecord",
+    "PersonalizationMemoryRecord",
+    "TopicRetentionRecord",
+    "PreparationPlanRecord",
+    "PreparationPlanTaskRecord",
 ]

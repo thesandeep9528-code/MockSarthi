@@ -43,6 +43,7 @@ class QuestionGenerationRequest(BaseModel):
     question_count: int = Field(default=5, ge=1, le=20)
     duration_minutes: int = Field(default=30, ge=5, le=180)
     session_id: Optional[str] = Field(default=None)
+    candidate_session_id: Optional[str] = Field(default=None)
 
 
 class CodingExampleCase(BaseModel):
