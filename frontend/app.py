@@ -20,7 +20,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
 
 st.set_page_config(page_title="MockSarthi", page_icon="🎯", layout="centered")
 st.title("MockSarthi — Your AI Interview Companion")
-st.caption("Phase 14: Advanced Performance Analytics & Interview Readiness")
+st.caption("Phase 15: Real-World Interview Simulation & Benchmarking")
 
 render_status_panel(BACKEND_URL)
 render_resume_panel(BACKEND_URL)

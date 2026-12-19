@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.api.routes import adaptive, analytics, evaluation, followup, health, interview, job_description, question, recording, resume, video, voice
+from backend.app.api.routes import adaptive, analytics, benchmark, evaluation, followup, health, interview, job_description, question, recording, resume, video, voice
 from backend.app.core.config import get_settings
 from backend.app.core.exceptions import DatabaseConnectionError, register_exception_handlers
 from backend.app.core.logging import configure_logging, get_logger
@@ -64,6 +64,7 @@ def create_app() -> FastAPI:
     app.include_router(video.router)
     app.include_router(recording.router)
     app.include_router(analytics.router)
+    app.include_router(benchmark.router)
 
     @app.get("/", tags=["Root"])
     def root() -> dict[str, str]:

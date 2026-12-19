@@ -259,10 +259,28 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
 
             col_a, col_b = st.columns(2)
             with col_a:
-                target_role = st.text_input("Target Role", value="GenAI / Python Intern", key="p9_role")
-                category = st.selectbox("Interview Category", INTERVIEW_CATEGORIES, key="p9_cat")
-                difficulty = st.selectbox("Difficulty", DIFFICULTY_LEVELS, index=3, key="p9_diff")
+                target_role = st.text_input("Target Role", value="Python Developer", key="p9_role")
+                target_level = st.selectbox(
+                    "Target Level",
+                    options=["Internship", "Entry-level/Fresher", "Junior-level"],
+                    index=0,
+                    key="p15_target_level",
+                )
+                sim_type = st.selectbox(
+                    "Simulation Type",
+                    options=[
+                        "Technical Interview",
+                        "Coding and Problem-Solving Interview",
+                        "Project Deep-Dive Interview",
+                        "HR and Behavioral Interview",
+                        "Mixed Technical + HR Interview",
+                    ],
+                    index=4,
+                    key="p15_sim_type",
+                )
+                category = st.selectbox("Interview Category", INTERVIEW_CATEGORIES, index=7, key="p9_cat")
             with col_b:
+                difficulty = st.selectbox("Difficulty", DIFFICULTY_LEVELS, index=3, key="p9_diff")
                 num_questions = st.number_input("Number of Questions", min_value=1, max_value=10, value=4, key="p9_numq")
                 duration_minutes = st.number_input("Duration (minutes)", min_value=5, max_value=90, value=20, key="p9_dur")
                 feedback_mode = st.radio(
@@ -275,6 +293,8 @@ def _render_setup_section(backend_url: str, base: str, candidate_session_id: str
                     ),
                     key="p9_fb_mode",
                 )
+            st.session_state["p15_selected_level"] = target_level
+            st.session_state["p15_selected_sim_type"] = sim_type
             enable_followups = st.checkbox("Enable Contextual Follow-Up Questions", value=True, key="p9_followups")
             comm_mode_new = st.radio(
                 "Interview Mode",
@@ -873,6 +893,76 @@ def render_interview_panel(backend_url: str) -> None:
 
             if sess["status"] == "COMPLETED":
                 _render_final_report(base, active_id, candidate_session_id)
+                bench_base = f"{backend_url.rstrip('/')}/api/v1/benchmarks"
+                st.divider()
+                st.markdown("### Internal Practice Benchmark Results (Phase 15)")
+                ok_bm, bm = _api_get(
+                    f"{bench_base}/sessions/{active_id}",
+                    params={
+                        "target_level": st.session_state.get("p15_selected_level", "Internship"),
+                        "simulation_type": st.session_state.get("p15_selected_sim_type"),
+                        "candidate_session_id": candidate_session_id,
+                    },
+                )
+                if ok_bm and isinstance(bm, dict):
+                    b1, b2, b3, b4 = st.columns(4)
+                    b1.metric("Benchmark Band", bm.get("benchmark_band", "N/A"))
+                    b2.metric("Score", f"{bm['overall_score']:.1f}/100" if bm.get("overall_score") is not None else "Insufficient")
+                    b3.metric("Role Profile", bm.get("benchmark_profile", "N/A"))
+                    b4.metric("Coverage", f"{bm.get('evaluation_coverage_pct', 0.0):.0f}%")
+
+                    dims = bm.get("dimension_comparisons") or []
+                    if dims:
+                        st.table(
+                            [
+                                {
+                                    "Dimension": d["dimension"],
+                                    "Candidate": d["candidate_score"] if d.get("candidate_score") is not None else "N/A",
+                                    "Expected": d["expected_benchmark"],
+                                    "Diff": d["difference"] if d.get("difference") is not None else "N/A",
+                                    "Status": d["status"],
+                                }
+                                for d in dims
+                            ]
+                        )
+                    st.write(
+                        f"**Recommended Next Practice:** {', '.join(bm.get('recommended_categories') or [])} "
+                        f"at **{bm.get('recommended_difficulty', 'Medium')}** difficulty "
+                        f"(Topics: {', '.join(bm.get('recommended_topics') or ['Core fundamentals'])})"
+                    )
+                    st.caption(bm.get("disclaimer", ""))
+
+                ok_hist_bm, all_sess = _api_get(
+                    f"{base}/sessions",
+                    params={"candidate_session_id": candidate_session_id, "limit": 20},
+                )
+                other_completed = [
+                    s for s in (all_sess if ok_hist_bm and isinstance(all_sess, list) else [])
+                    if s.get("status") == "COMPLETED" and s["id"] != active_id
+                ]
+                if other_completed:
+                    prev_map = {
+                        f"{s['target_role']} ({s['category']} / {s['difficulty']}) [{s['id'][:8]}]": s["id"]
+                        for s in other_completed
+                    }
+                    prev_lbl = st.selectbox("Compare Against Previous Simulation", list(prev_map.keys()), key=f"p15_cmp_prev_{active_id}")
+                    if st.button("Compare Benchmark History", key=f"p15_cmp_btn_{active_id}"):
+                        ok_hc, hc = _api_get(
+                            f"{bench_base}/compare",
+                            params={
+                                "previous_session_id": prev_map[prev_lbl],
+                                "latest_session_id": active_id,
+                                "candidate_session_id": candidate_session_id,
+                            },
+                        )
+                        if ok_hc and isinstance(hc, dict):
+                            st.write(
+                                f"**Previous:** {hc.get('previous_band')} ({hc.get('previous_score')}) -> "
+                                f"**Latest:** {hc.get('latest_band')} ({hc.get('latest_score')}) | "
+                                f"**Delta:** {hc.get('score_difference')}"
+                            )
+                            for w in hc.get("comparability_warnings") or []:
+                                st.warning(w)
                 rec_base = f"{backend_url.rstrip('/')}/api/v1/recordings"
                 st.divider()
                 st.markdown("### Session Recording & Transcript Archive")
