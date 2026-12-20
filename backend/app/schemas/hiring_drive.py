@@ -24,6 +24,10 @@ class CreateHiringDriveRequest(BaseModel):
     company_name: str = Field(default="Target Tech Co.", min_length=1, max_length=200)
     target_role: str = Field(default="GenAI Software Engineer", min_length=1, max_length=200)
     communication_mode: CommunicationMode = Field(default="text")
+    interview_rounds_mode: Optional[CommunicationMode] = Field(
+        default=None,
+        description="Optional mode override for Rounds 2-5 (e.g., video call while Round 1 OA stays text).",
+    )
     difficulty: Literal["Easy", "Medium", "Hard", "Adaptive"] = Field(default="Adaptive")
     feedback_mode: FeedbackMode = Field(default="simulation")
     enable_followups: bool = Field(default=True)

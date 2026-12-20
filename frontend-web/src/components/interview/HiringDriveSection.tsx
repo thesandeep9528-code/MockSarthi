@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Award, CheckCircle2, Lock, Play, RefreshCw } from "lucide-react";
+import { Award, CheckCircle2, Lock, Play, RefreshCw, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +37,8 @@ interface HiringDriveSectionProps {
   onLaunchSession: (sessionId: string) => Promise<void>;
 }
 
+type DriveModePreset = "hybrid_video" | "all_video" | "all_voice" | "all_text";
+
 export function HiringDriveSection({
   resumes,
   jds,
@@ -49,7 +51,8 @@ export function HiringDriveSection({
   const [jdId, setJdId] = useState("");
   const [companyName, setCompanyName] = useState("Target Tech Co.");
   const [targetRole, setTargetRole] = useState("GenAI Software Engineer");
-  const [commMode, setCommMode] = useState<CommunicationMode>("text");
+  const [modePreset, setModePreset] = useState<DriveModePreset>("hybrid_video");
+  const [roundModes, setRoundModes] = useState<Record<number, CommunicationMode>>({});
   const [questionsPerRound, setQuestionsPerRound] = useState(3);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +88,15 @@ export function HiringDriveSection({
     }
     setBusy(true);
     setError(null);
+    const round1Mode: CommunicationMode =
+      modePreset === "all_video" ? "video" : modePreset === "all_voice" ? "voice" : "text";
+    const rounds2To5Mode: CommunicationMode =
+      modePreset === "hybrid_video" || modePreset === "all_video"
+        ? "video"
+        : modePreset === "all_voice"
+        ? "voice"
+        : "text";
+
     try {
       const created = await apiFetch<HiringDrive>("/api/v1/hiring-drives", {
         method: "POST",
@@ -93,7 +105,8 @@ export function HiringDriveSection({
           jd_analysis_id: jdId || null,
           company_name: companyName.trim() || "Target Tech Co.",
           target_role: targetRole.trim() || "GenAI Software Engineer",
-          communication_mode: commMode,
+          communication_mode: round1Mode,
+          interview_rounds_mode: rounds2To5Mode,
           difficulty: "Adaptive",
           feedback_mode: "simulation",
           enable_followups: true,
@@ -110,15 +123,21 @@ export function HiringDriveSection({
     }
   };
 
-  const handleStartRound = async (roundNumber: number) => {
+  const handleStartRound = async (rnd: HiringRoundView) => {
     if (!activeDrive) return;
     setBusy(true);
     setError(null);
+    const chosenMode =
+      roundModes[rnd.round_number] ??
+      ((rnd.round_number >= 2 && rnd.communication_mode === "text"
+        ? "video"
+        : rnd.communication_mode) as CommunicationMode);
     try {
+      const modeQuery = rnd.status === "READY" ? `&communication_mode=${chosenMode}` : "";
       const res = await apiFetch<{ session: InterviewSession }>(
-        `/api/v1/hiring-drives/${activeDrive.id}/rounds/${roundNumber}/start?candidate_session_id=${encodeURIComponent(
+        `/api/v1/hiring-drives/${activeDrive.id}/rounds/${rnd.round_number}/start?candidate_session_id=${encodeURIComponent(
           candidateSessionId
-        )}`,
+        )}${modeQuery}`,
         { method: "POST" }
       );
       await onLaunchSession(res.session.id);
@@ -155,7 +174,7 @@ export function HiringDriveSection({
         <CardHeader>
           <CardTitle>Create 5-Round Company Hiring Simulation</CardTitle>
           <CardDescription>
-            Runs Online Assessment, Technical 1, GenAI Technical, Project Deep Dive, and HR/Managerial rounds through the shared interview engine.
+            Round 1 Online Assessment + Rounds 2–5 live Video Call / Voice / Text interviews powered by the shared interview engine.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -206,15 +225,16 @@ export function HiringDriveSection({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-[#64748B]">Mode</label>
+              <label className="mb-1 block text-xs font-medium text-[#64748B]">Interview Mode</label>
               <select
-                value={commMode}
-                onChange={(e) => setCommMode(e.target.value as CommunicationMode)}
+                value={modePreset}
+                onChange={(e) => setModePreset(e.target.value as DriveModePreset)}
                 className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm"
               >
-                <option value="text">Text</option>
-                <option value="voice">Voice</option>
-                <option value="video">Video</option>
+                <option value="hybrid_video">Realistic (R1 Text OA + R2–R5 Video Call)</option>
+                <option value="all_video">All Rounds Video Call</option>
+                <option value="all_voice">All Rounds Voice</option>
+                <option value="all_text">All Rounds Text</option>
               </select>
             </div>
             <div>
@@ -268,74 +288,114 @@ export function HiringDriveSection({
             )}
           </CardHeader>
           <CardContent className="space-y-3">
-            {activeDrive.rounds.map((rnd) => (
-              <div
-                key={rnd.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-[#0F172A]">
-                      Round {rnd.round_number}: {rnd.round_name}
-                    </span>
-                    <Badge
-                      variant={
-                        rnd.status === "COMPLETED"
-                          ? "success"
-                          : rnd.status === "IN_PROGRESS"
-                          ? "indigo"
-                          : rnd.status === "READY"
-                          ? "teal"
-                          : "neutral"
-                      }
-                    >
-                      {rnd.status}
-                    </Badge>
-                    {rnd.round_score != null && (
-                      <Badge variant="indigo">{rnd.round_score.toFixed(1)}/100</Badge>
+            {activeDrive.rounds.map((rnd) => {
+              const effectiveMode =
+                roundModes[rnd.round_number] ??
+                ((rnd.round_number >= 2 && rnd.status === "READY" && rnd.communication_mode === "text"
+                  ? "video"
+                  : rnd.communication_mode) as CommunicationMode);
+
+              return (
+                <div
+                  key={rnd.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-[#0F172A]">
+                        Round {rnd.round_number}: {rnd.round_name}
+                      </span>
+                      <Badge
+                        variant={
+                          rnd.status === "COMPLETED"
+                            ? "success"
+                            : rnd.status === "IN_PROGRESS"
+                            ? "indigo"
+                            : rnd.status === "READY"
+                            ? "teal"
+                            : "neutral"
+                        }
+                      >
+                        {rnd.status}
+                      </Badge>
+                      <Badge variant="neutral">
+                        {rnd.communication_mode === "video"
+                          ? "Video Call"
+                          : rnd.communication_mode === "voice"
+                          ? "Voice"
+                          : "Text"}
+                      </Badge>
+                      {rnd.round_score != null && (
+                        <Badge variant="indigo">{rnd.round_score.toFixed(1)}/100</Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#64748B]">
+                      {rnd.round_category} · {rnd.round_focus}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {rnd.status === "LOCKED" && (
+                      <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">
+                        <Lock className="h-3.5 w-3.5" /> Locked
+                      </span>
+                    )}
+                    {rnd.status === "READY" && (
+                      <select
+                        value={effectiveMode}
+                        onChange={(e) =>
+                          setRoundModes((prev) => ({
+                            ...prev,
+                            [rnd.round_number]: e.target.value as CommunicationMode,
+                          }))
+                        }
+                        aria-label={`Mode for Round ${rnd.round_number}`}
+                        className="rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A]"
+                      >
+                        <option value="video">Video Call</option>
+                        <option value="voice">Voice</option>
+                        <option value="text">Text</option>
+                      </select>
+                    )}
+                    {(rnd.status === "READY" || rnd.status === "IN_PROGRESS") && (
+                      <Button
+                        variant={effectiveMode === "video" ? "accent" : "primary"}
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => handleStartRound(rnd)}
+                      >
+                        {effectiveMode === "video" ? (
+                          <Video className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
+                        {rnd.status === "IN_PROGRESS"
+                          ? "Resume Round"
+                          : effectiveMode === "video"
+                          ? "Join Video Round"
+                          : "Start Round"}
+                      </Button>
+                    )}
+                    {rnd.status === "IN_PROGRESS" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => handleAdvanceRound(rnd.round_number)}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Sync & Unlock Next
+                      </Button>
+                    )}
+                    {rnd.status === "COMPLETED" && (
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                        <CheckCircle2 className="h-4 w-4" /> Completed
+                      </span>
                     )}
                   </div>
-                  <p className="text-xs text-[#64748B]">
-                    {rnd.round_category} · {rnd.round_focus}
-                  </p>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  {rnd.status === "LOCKED" && (
-                    <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">
-                      <Lock className="h-3.5 w-3.5" /> Locked
-                    </span>
-                  )}
-                  {(rnd.status === "READY" || rnd.status === "IN_PROGRESS") && (
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => handleStartRound(rnd.round_number)}
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      {rnd.status === "IN_PROGRESS" ? "Resume Round" : "Start Round"}
-                    </Button>
-                  )}
-                  {rnd.status === "IN_PROGRESS" && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => handleAdvanceRound(rnd.round_number)}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      Sync & Unlock Next
-                    </Button>
-                  )}
-                  {rnd.status === "COMPLETED" && (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                      <CheckCircle2 className="h-4 w-4" /> Completed
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </CardContent>
         </Card>
       )}

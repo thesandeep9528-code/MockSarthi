@@ -182,6 +182,11 @@ def create_hiring_drive(
         cat = str(cfg["round_category"])
         if cat == "Project-Based" and not has_projects:
             cat = "Scenario-Based"
+        round_mode = (
+            request.communication_mode
+            if r_num == 1
+            else (request.interview_rounds_mode or request.communication_mode)
+        )
         rounds.append(
             HiringRoundRecord(
                 id=str(uuid.uuid4()),
@@ -191,7 +196,7 @@ def create_hiring_drive(
                 round_name=str(cfg["round_name"]),
                 round_category=cat,
                 round_focus=str(cfg["round_focus"]),
-                communication_mode=request.communication_mode,
+                communication_mode=round_mode,
                 question_count=request.questions_per_round,
                 duration_minutes=int(cfg["duration_minutes"]),
                 status="READY" if r_num == 1 else "LOCKED",
