@@ -48,7 +48,12 @@ class Settings(BaseModel):
 
     frontend_url: str = Field(default="http://localhost:8501")
     cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:8501", "http://127.0.0.1:8501"]
+        default_factory=lambda: [
+            "http://localhost:8501",
+            "http://127.0.0.1:8501",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
     )
 
     postgres_host: str = Field(default="localhost")

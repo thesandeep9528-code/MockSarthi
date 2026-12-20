@@ -34,3 +34,7 @@ storage/
 Thumbs.db
 .vscode/
 .idea/
+
+# React / Vite frontend build artifacts
+node_modules/
+frontend-web/dist/
