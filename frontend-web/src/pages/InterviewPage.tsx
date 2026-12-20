@@ -475,8 +475,8 @@ export function InterviewPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               {[
                 { id: "text" as const, label: "Text Interview", desc: "Chat-style Q&A", icon: MessageSquare },
-                { id: "voice" as const, label: "Voice Interview", desc: "Mic + Whisper STT + TTS", icon: Mic },
-                { id: "video" as const, label: "Video Interview", desc: "WebRTC + Avatar + Cam", icon: Video },
+                { id: "voice" as const, label: "Voice Interview", desc: "Voice conversation with AI", icon: Mic },
+                { id: "video" as const, label: "Video Interview", desc: "Live camera & AI interviewer", icon: Video },
               ].map((m) => {
                 const Icon = m.icon;
                 const active = commMode === m.id;

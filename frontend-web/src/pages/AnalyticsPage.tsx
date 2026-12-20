@@ -75,7 +75,7 @@ export function AnalyticsPage() {
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">Performance & Readiness</h2>
           <p className="text-xs text-[#64748B]">
-            Calculated deterministically from reliable Phase 6 evaluations (failed/low-confidence excluded).
+            Insights generated from your completed mock interview evaluations.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={loadAll} disabled={loading}>

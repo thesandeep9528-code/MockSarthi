@@ -48,19 +48,12 @@ export function TopBar({
       <div className="flex items-center gap-2.5 sm:gap-3">
         <div className="hidden items-center gap-2 md:flex">
           {healthError ? (
-            <Badge variant="danger">Backend Offline</Badge>
+            <Badge variant="danger">Service Unavailable</Badge>
           ) : health ? (
-            <>
-              <Badge variant={backendOk ? "success" : "warning"}>
-                API {backendOk ? "Connected" : "Degraded"}
-              </Badge>
-              <Badge variant={dbOk ? "teal" : "danger"}>
-                PostgreSQL {dbOk ? "Connected" : "Disconnected"}
-              </Badge>
-            </>
-          ) : (
-            <Badge variant="neutral">Checking API...</Badge>
-          )}
+            <Badge variant={backendOk && dbOk ? "teal" : "warning"}>
+              {backendOk && dbOk ? "System Ready" : "Connecting..."}
+            </Badge>
+          ) : null}
         </div>
 
         <Button

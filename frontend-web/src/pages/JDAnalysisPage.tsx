@@ -150,7 +150,7 @@ export function JDAnalysisPage() {
           <CardHeader>
             <CardTitle>Analyze Job Description</CardTitle>
             <CardDescription>
-              Hybrid matching combines exact skills, OpenAI embeddings cosine similarity, and LLM evidence reasoning.
+              Compare your resume against a target job description to uncover skill matches and preparation gaps.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

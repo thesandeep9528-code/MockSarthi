@@ -27,9 +27,9 @@ export function SettingsPage() {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle>Candidate Session Identity</CardTitle>
+          <CardTitle>Workspace Profile</CardTitle>
           <CardDescription>
-            Isolates your interview sessions, recordings, analytics, and personalization memory in PostgreSQL.
+            Your workspace identifier keeps your resumes, interviews, and progress private.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -50,18 +50,17 @@ export function SettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Backend & Database Diagnostics</CardTitle>
+          <CardTitle>System Status</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {healthError ? (
-            <Badge variant="danger">Backend Unreachable: {healthError}</Badge>
+            <Badge variant="danger">Service Unavailable</Badge>
           ) : health ? (
             <div className="flex flex-wrap gap-2">
-              <Badge variant="success">API: {health.status}</Badge>
+              <Badge variant="success">Status: {health.status}</Badge>
               <Badge variant={health.database.connected ? "teal" : "danger"}>
-                PostgreSQL: {health.database.connected ? "Connected" : "Disconnected"}
+                Storage: {health.database.connected ? "Connected" : "Disconnected"}
               </Badge>
-              <Badge variant="neutral">Env: {health.environment}</Badge>
             </div>
           ) : (
             <p className="text-xs text-[#64748B]">Checking...</p>

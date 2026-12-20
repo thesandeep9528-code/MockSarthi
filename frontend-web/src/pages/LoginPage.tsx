@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { KeyRound, Loader2, LogIn, Sparkles, UserPlus } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch, saveAuthSession, type AuthUser } from "@/lib/api";
 
 interface AuthResp {
@@ -56,81 +55,44 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
-      <div className="w-full max-w-md space-y-5">
+      <div className="w-full max-w-sm space-y-6">
         <div className="text-center">
           <img
             src="/mocksarthi-logo.jpg"
             alt="MockSarthi Logo"
             className="mx-auto mb-3 h-20 w-20 rounded-2xl object-cover shadow-sm"
           />
-          <h1 className="text-2xl font-bold text-[#0F172A]">MockSarthi</h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            Your AI Interview Companion — Sign in to continue
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">MockSarthi</h1>
+          <p className="mt-1 text-sm text-[#64748B]">Your AI Interview Companion</p>
         </div>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle>{mode === "login" ? "Sign In" : "Create Account"}</CardTitle>
-              <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("login");
-                    setError(null);
-                  }}
-                  className={`rounded-md px-2.5 py-1 font-medium cursor-pointer ${
-                    mode === "login" ? "bg-[#111827] text-white" : "text-[#64748B]"
-                  }`}
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("register");
-                    setError(null);
-                  }}
-                  className={`rounded-md px-2.5 py-1 font-medium cursor-pointer ${
-                    mode === "register" ? "bg-[#111827] text-white" : "text-[#64748B]"
-                  }`}
-                >
-                  Register
-                </button>
-              </div>
-            </div>
-            <CardDescription>
-              {mode === "login"
-                ? "Access your resumes, interviews, recordings, and analytics."
-                : "Create an isolated candidate workspace in PostgreSQL."}
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            {/* Demo Credentials Autofill Box */}
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#6366F1]" />
-                  Demo Credentials
-                </div>
-                <Badge variant="indigo">Instant Access</Badge>
-              </div>
-              <p className="mt-1.5 text-[#64748B]">
-                Email: <code className="font-mono text-[#0F172A]">{DEMO_EMAIL}</code> · Password:{" "}
-                <code className="font-mono text-[#0F172A]">{DEMO_PASS}</code>
-              </p>
-              <Button
+        <Card className="shadow-sm">
+          <CardContent className="space-y-4 p-6">
+            <div className="grid grid-cols-2 rounded-lg bg-[#F1F5F9] p-1 text-xs font-medium">
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleAutofillDemo}
-                className="mt-2.5 w-full border-indigo-300 bg-white text-[#6366F1] hover:bg-indigo-50"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                }}
+                className={`rounded-md py-1.5 transition-colors cursor-pointer ${
+                  mode === "login" ? "bg-white text-[#0F172A] shadow-xs" : "text-[#64748B]"
+                }`}
               >
-                <KeyRound className="h-3.5 w-3.5" />
-                Fill Demo Credentials
-              </Button>
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("register");
+                  setError(null);
+                }}
+                className={`rounded-md py-1.5 transition-colors cursor-pointer ${
+                  mode === "register" ? "bg-white text-[#0F172A] shadow-xs" : "text-[#64748B]"
+                }`}
+              >
+                Create Account
+              </button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
@@ -143,16 +105,14 @@ export function LoginPage() {
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g., Sandeep Kumar"
+                    placeholder="Sandeep Kumar"
                     className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm focus:border-[#6366F1] focus:outline-none"
                   />
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#64748B]">
-                  Email Address
-                </label>
+                <label className="mb-1 block text-xs font-medium text-[#64748B]">Email</label>
                 <input
                   required
                   type="email"
@@ -164,9 +124,7 @@ export function LoginPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#64748B]">
-                  Password
-                </label>
+                <label className="mb-1 block text-xs font-medium text-[#64748B]">Password</label>
                 <input
                   required
                   type="password"
@@ -188,21 +146,25 @@ export function LoginPage() {
                 {busy ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    {mode === "login" ? "Signing in..." : "Creating account..."}
+                    Please wait...
                   </>
                 ) : mode === "login" ? (
-                  <>
-                    <LogIn className="h-4 w-4" />
-                    Sign In
-                  </>
+                  "Sign In"
                 ) : (
-                  <>
-                    <UserPlus className="h-4 w-4" />
-                    Create Account
-                  </>
+                  "Create Account"
                 )}
               </Button>
             </form>
+
+            <div className="border-t border-[#E2E8F0] pt-3 text-center">
+              <button
+                type="button"
+                onClick={handleAutofillDemo}
+                className="text-xs font-medium text-[#6366F1] hover:underline cursor-pointer"
+              >
+                Use Demo Credentials ({DEMO_EMAIL})
+              </button>
+            </div>
           </CardContent>
         </Card>
       </div>

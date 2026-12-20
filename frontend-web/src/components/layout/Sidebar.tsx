@@ -128,12 +128,12 @@ export function Sidebar({
         <div className="border-t border-slate-800 p-3">
           {!collapsed ? (
             <div className="rounded-lg bg-slate-800/60 px-3 py-2 text-xs text-slate-400">
-              <p className="font-medium text-slate-200">FastAPI + PostgreSQL</p>
-              <p className="mt-0.5 truncate">Shared Interview Engine</p>
+              <p className="font-medium text-slate-200">MockSarthi Workspace</p>
+              <p className="mt-0.5 truncate">Interview Readiness Suite</p>
             </div>
           ) : (
             <div className="flex justify-center text-[11px] font-medium text-slate-400">
-              API
+              PRO
             </div>
           )}
         </div>

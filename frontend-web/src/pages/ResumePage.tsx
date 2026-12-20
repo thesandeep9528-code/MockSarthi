@@ -142,7 +142,7 @@ export function ResumePage() {
           <CardHeader>
             <CardTitle>Upload PDF Resume</CardTitle>
             <CardDescription>
-              Supports text-based PDFs and automatic OpenAI Vision OCR fallback for scanned/image PDFs.
+              Upload your PDF resume (text-based or scanned) for structured skill and project extraction.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -180,7 +180,7 @@ export function ResumePage() {
                 onChange={(e) => setForceReanalyze(e.target.checked)}
                 className="rounded border-[#E2E8F0]"
               />
-              Force fresh AI analysis (skip duplicate SHA-256 cache)
+              Force fresh AI analysis (skip cached analysis)
             </label>
 
             {error && (
