@@ -58,9 +58,11 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
       <div className="w-full max-w-md space-y-5">
         <div className="text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] to-[#14B8A6] text-base font-bold text-white shadow-sm">
-            MS
-          </div>
+          <img
+            src="/mocksarthi-logo.jpg"
+            alt="MockSarthi Logo"
+            className="mx-auto mb-3 h-20 w-20 rounded-2xl object-cover shadow-sm"
+          />
           <h1 className="text-2xl font-bold text-[#0F172A]">MockSarthi</h1>
           <p className="mt-1 text-sm text-[#64748B]">
             Your AI Interview Companion — Sign in to continue
