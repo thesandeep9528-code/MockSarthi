@@ -2,6 +2,17 @@
 
 **A full-stack Generative AI interview preparation platform built for students, freshers, and internship applicants—featuring a React + TypeScript SaaS frontend (plus legacy Streamlit UI), FastAPI + PostgreSQL backend, Resume Intelligence with OpenAI Vision OCR fallback, JD Hybrid Matching, a Shared AI Interview Engine across Text, Voice, and WebRTC Video modes, 5-Round Company Hiring Simulations, Rubric-Based Evaluation, Adaptive Difficulty, Contextual Follow-Ups, Consent-Gated Recording, Analytics, Benchmarking, and Continuous Personalization.**
 
+## 🌐 Live Deployment Links
+
+| Service | Platform | Live URL |
+| :--- | :--- | :--- |
+| **React SaaS Frontend** | Vercel | https://dist-seven-snowy-18.vercel.app |
+| **FastAPI Backend API** | Render | https://mocksarthi.onrender.com |
+| **Backend Health Check** | Render | https://mocksarthi.onrender.com/health |
+| **PostgreSQL Database** | Neon | Managed Serverless PostgreSQL *(connected to Render)* |
+
+> *Note: Render's free tier spins down after 15 minutes of inactivity; the first request may take ~30–50 seconds to wake up.*
+
 ---
 
 ## 📑 Table of Contents
