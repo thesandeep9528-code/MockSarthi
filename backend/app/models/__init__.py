@@ -8,6 +8,7 @@ from backend.app.models.analytics import (
     AnalyticsSnapshotRecord,
     PreparationRoadmapItemRecord,
 )
+from backend.app.models.auth import UserAccountRecord
 from backend.app.models.benchmark import SimulationBenchmarkRecord
 from backend.app.models.evaluation import AnswerEvaluationRecord
 from backend.app.models.followup import FollowUpAnswerRecord, FollowUpQuestionRecord
@@ -60,4 +61,5 @@ __all__ = [
     "PreparationPlanTaskRecord",
     "HiringDriveRecord",
     "HiringRoundRecord",
+    "UserAccountRecord",
 ]

@@ -1,8 +1,13 @@
-import { Menu, Play, User } from "lucide-react";
+import { LogOut, Menu, Play, User } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getCandidateSessionId, type HealthResponse } from "@/lib/api";
+import {
+  clearAuthSession,
+  getAuthUser,
+  getCandidateSessionId,
+  type HealthResponse,
+} from "@/lib/api";
 
 interface TopBarProps {
   title: string;
@@ -19,6 +24,7 @@ export function TopBar({
 }: TopBarProps) {
   const navigate = useNavigate();
   const sessionId = getCandidateSessionId();
+  const authUser = getAuthUser();
 
   const backendOk = Boolean(health && health.status === "ok");
   const dbOk = Boolean(health?.database?.connected);
@@ -70,12 +76,27 @@ export function TopBar({
         <button
           type="button"
           onClick={() => navigate("/settings")}
-          title={`Candidate Session: ${sessionId}`}
+          title={`Signed in: ${authUser?.email || sessionId}`}
           className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-slate-100"
         >
           <User className="h-3.5 w-3.5 text-[#6366F1]" />
-          <span className="hidden max-w-[120px] truncate sm:inline">{sessionId}</span>
+          <span className="hidden max-w-[120px] truncate sm:inline">
+            {authUser?.full_name || sessionId}
+          </span>
         </button>
+
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Sign Out"
+          aria-label="Sign Out"
+          onClick={() => {
+            clearAuthSession();
+            navigate("/login", { replace: true });
+          }}
+        >
+          <LogOut className="h-4 w-4 text-[#64748B]" />
+        </Button>
       </div>
     </header>
   );

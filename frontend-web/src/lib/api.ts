@@ -1,5 +1,40 @@
 const SESSION_KEY = "mocksarthi_candidate_session_id";
+const AUTH_TOKEN_KEY = "mocksarthi_auth_token";
+const AUTH_USER_KEY = "mocksarthi_auth_user";
 const DEFAULT_SESSION_ID = "streamlit-local-session";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  candidate_session_id: string;
+  is_demo?: boolean;
+}
+
+export function getAuthToken(): string | null {
+  return localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+export function getAuthUser(): AuthUser | null {
+  const raw = localStorage.getItem(AUTH_USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(token: string, user: AuthUser): void {
+  localStorage.setItem(AUTH_TOKEN_KEY, token);
+  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+  localStorage.setItem(SESSION_KEY, user.candidate_session_id);
+}
+
+export function clearAuthSession(): void {
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+}
 
 export function getCandidateSessionId(): string {
   const existing = localStorage.getItem(SESSION_KEY);
